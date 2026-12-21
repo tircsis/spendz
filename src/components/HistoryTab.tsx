@@ -1,6 +1,10 @@
 import { useMemo, useState } from 'react';
 import {
+  ArrowDown,
+  ArrowUp,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Pencil,
   Repeat,
   Search,
@@ -12,8 +16,9 @@ import {
 import { getEntryKind } from '../lib/analytics';
 import {
   formatCurrency,
-  formatDayHeading,
+  formatMonthLabel,
   getCategoryName,
+  shiftMonth,
   STRINGS,
 } from '../lib/i18n';
 import type {
@@ -26,24 +31,37 @@ import type {
 } from '../types/finance';
 import { CategoryIcon } from './CategoryIcon';
 
+type SortBy = 'date' | 'amount';
+type SortDir = 'asc' | 'desc';
+
 interface HistoryTabProps {
   locale: Locale;
   currency: Currency;
   theme: Theme;
+  selectedMonth: string;
   categories: Category[];
   expenses: Expense[];
+  onChangeMonth: (monthKey: string) => void;
   onEditExpense: (expense: Expense) => void;
   onTogglePaid: (id: string) => void;
   onDeleteExpense: (id: string) => void;
   onOpenSettings: () => void;
 }
 
+function formatShortDate(dateStr: string, showYear = false): string {
+  const [y, m, d] = dateStr.split('-');
+  if (!y || !m || !d) return dateStr;
+  return showYear ? `${d}/${m}/${y.slice(2)}` : `${d}/${m}`;
+}
+
 export function HistoryTab({
   locale,
   currency,
   theme,
+  selectedMonth,
   categories,
   expenses,
+  onChangeMonth,
   onEditExpense,
   onTogglePaid,
   onDeleteExpense,
@@ -51,6 +69,9 @@ export function HistoryTab({
 }: HistoryTabProps) {
   const t = STRINGS[locale];
   const [query, setQuery] = useState('');
+  const [viewAllMonths, setViewAllMonths] = useState(false);
+  const [sortBy, setSortBy] = useState<SortBy>('date');
+  const [sortDir, setSortDir] = useState<SortDir>('asc');
   const [kindFilter, setKindFilter] = useState<'all' | TransactionKind>('all');
   const [catFilter, setCatFilter] = useState<string>('all');
   const [onlyUnpaid, setOnlyUnpaid] = useState(false);
@@ -65,48 +86,200 @@ export function HistoryTab({
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return expenses
-      .filter((e) => {
-        const k = getEntryKind(e);
-        if (kindFilter !== 'all' && k !== kindFilter) return false;
-        if (catFilter !== 'all' && e.categoryId !== catFilter) return false;
-        if (onlyUnpaid && (k !== 'expense' || e.paid !== false)) return false;
-        if (onlyAvoidable && !e.avoidable) return false;
-        if (onlyRecurring && !e.recurringRuleId) return false;
-        if (q) {
-          const cat = catMap.get(e.categoryId);
-          const catName = cat ? getCategoryName(cat, locale).toLowerCase() : '';
-          const note = e.note.toLowerCase();
-          if (!note.includes(q) && !catName.includes(q)) return false;
-        }
-        return true;
-      })
-      .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
-  }, [expenses, query, kindFilter, catFilter, onlyUnpaid, onlyAvoidable, onlyRecurring, catMap, locale]);
+    return expenses.filter((e) => {
+      if (!viewAllMonths && !e.date.startsWith(`${selectedMonth}-`)) {
+        return false;
+      }
+      const k = getEntryKind(e);
+      if (kindFilter !== 'all' && k !== kindFilter) return false;
+      if (catFilter !== 'all' && e.categoryId !== catFilter) return false;
+      if (onlyUnpaid && (k !== 'expense' || e.paid !== false)) return false;
+      if (onlyAvoidable && !e.avoidable) return false;
+      if (onlyRecurring && !e.recurringRuleId) return false;
+      if (q) {
+        const cat = catMap.get(e.categoryId);
+        const catName = cat ? getCategoryName(cat, locale).toLowerCase() : '';
+        const note = e.note.toLowerCase();
+        if (!note.includes(q) && !catName.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [
+    expenses,
+    viewAllMonths,
+    selectedMonth,
+    query,
+    kindFilter,
+    catFilter,
+    onlyUnpaid,
+    onlyAvoidable,
+    onlyRecurring,
+    catMap,
+    locale,
+  ]);
+
+  const sortEntries = useMemo(() => {
+    const mult = sortDir === 'asc' ? 1 : -1;
+    return (list: Expense[]) =>
+      [...list].sort((a, b) => {
+        const cmp =
+          sortBy === 'date'
+            ? a.date.localeCompare(b.date)
+            : a.amount - b.amount;
+        if (cmp !== 0) return cmp * mult;
+        // Deterministic tie-breaker
+        const dateCmp = a.date.localeCompare(b.date);
+        if (dateCmp !== 0) return dateCmp;
+        return a.createdAt.localeCompare(b.createdAt);
+      });
+  }, [sortBy, sortDir]);
+
+  // Default order: Income ("Receitas") always on top, followed by Expenses/Investments
+  const incomeEntries = useMemo(
+    () => sortEntries(filtered.filter((e) => getEntryKind(e) === 'income')),
+    [filtered, sortEntries]
+  );
+
+  const outflowEntries = useMemo(
+    () => sortEntries(filtered.filter((e) => getEntryKind(e) !== 'income')),
+    [filtered, sortEntries]
+  );
+
+  const incomeTotal = useMemo(
+    () => incomeEntries.reduce((s, e) => s + e.amount, 0),
+    [incomeEntries]
+  );
+
+  const outflowTotal = useMemo(
+    () => outflowEntries.reduce((s, e) => s + e.amount, 0),
+    [outflowEntries]
+  );
 
   const totalFiltered = useMemo(() => {
     if (kindFilter === 'all') {
-      return filtered.reduce((s, e) => {
-        const k = getEntryKind(e);
-        return k === 'income' ? s + e.amount : s - e.amount;
-      }, 0);
+      return incomeTotal - outflowTotal;
     }
     return filtered.reduce((s, e) => s + e.amount, 0);
-  }, [filtered, kindFilter]);
+  }, [filtered, kindFilter, incomeTotal, outflowTotal]);
 
-  // Group by YYYY-MM-DD
-  const grouped = useMemo(() => {
-    const map = new Map<string, Expense[]>();
-    for (const e of filtered) {
-      const list = map.get(e.date) ?? [];
-      list.push(e);
-      map.set(e.date, list);
-    }
-    return Array.from(map.entries());
-  }, [filtered]);
+  const renderEntryRow = (entry: Expense) => {
+    const cat = catMap.get(entry.categoryId);
+    const kind = getEntryKind(entry);
+    const catColor = cat
+      ? theme === 'dark'
+        ? cat.colorDark
+        : cat.colorLight
+      : 'var(--text-secondary)';
+    const amountColor =
+      kind === 'income'
+        ? 'var(--primary)'
+        : kind === 'investment'
+        ? investColor
+        : 'var(--text)';
+
+    return (
+      <li
+        key={entry.id}
+        className="px-3.5 py-3 flex items-center justify-between gap-2"
+      >
+        <div className="flex items-center gap-3 min-w-0">
+          <div
+            className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+            style={{
+              backgroundColor: `${catColor}1F`,
+              color: catColor,
+            }}
+          >
+            <CategoryIcon name={cat?.icon ?? 'Package'} size={18} />
+          </div>
+          <div className="min-w-0">
+            <div className="text-[14px] font-medium text-[var(--text)] truncate flex items-center gap-1.5">
+              <span className="truncate">
+                {entry.note || (cat ? getCategoryName(cat, locale) : '')}
+              </span>
+              {kind === 'investment' && (
+                <span
+                  className="w-1.5 h-1.5 rounded-full shrink-0"
+                  style={{ backgroundColor: investColor }}
+                  title={t.kindInvestment}
+                />
+              )}
+              {entry.avoidable && (
+                <span
+                  className="w-1.5 h-1.5 rounded-full shrink-0"
+                  style={{ backgroundColor: 'var(--warn-chart)' }}
+                  title={t.avoidableTag}
+                />
+              )}
+              {entry.recurringRuleId && (
+                <Repeat size={11} className="shrink-0 text-[var(--primary)]" />
+              )}
+            </div>
+            <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+              <span className="text-[11.5px] font-medium text-[var(--text-secondary)] tabular-nums shrink-0">
+                {formatShortDate(entry.date, viewAllMonths)}
+              </span>
+              <span className="text-[11.5px] text-[var(--text-secondary)]">•</span>
+              <span className="text-[11.5px] text-[var(--text-secondary)] truncate">
+                {cat ? getCategoryName(cat, locale) : ''}
+              </span>
+              {kind === 'expense' && (
+                <button
+                  type="button"
+                  id={`history-paid-toggle-${entry.id}`}
+                  onClick={() => onTogglePaid(entry.id)}
+                  className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold shrink-0 cursor-pointer transition-colors"
+                  style={{
+                    backgroundColor:
+                      entry.paid === false
+                        ? 'var(--alert-soft)'
+                        : 'var(--primary-soft)',
+                    color:
+                      entry.paid === false ? 'var(--alert)' : 'var(--primary)',
+                  }}
+                >
+                  {entry.paid === false ? t.unpaidTag : t.paidTag}
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          <span
+            className="text-[13.5px] font-semibold tabular-nums"
+            style={{ color: amountColor }}
+          >
+            {kind === 'income' ? '+' : ''}
+            {formatCurrency(entry.amount, locale, currency)}
+          </span>
+          <button
+            type="button"
+            onClick={() => onEditExpense(entry)}
+            aria-label={t.editEntryTitle}
+            className="p-1.5 rounded-lg text-[var(--text-secondary)] hover:text-[var(--primary)] hover:bg-[var(--primary-soft)] transition-colors cursor-pointer"
+          >
+            <Pencil size={13} />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (window.confirm(t.confirmDelete)) {
+                onDeleteExpense(entry.id);
+              }
+            }}
+            aria-label={t.delete}
+            className="p-1.5 rounded-lg text-[var(--text-secondary)] hover:text-[var(--alert)] hover:bg-[var(--alert-soft)] transition-colors cursor-pointer"
+          >
+            <Trash2 size={13} />
+          </button>
+        </div>
+      </li>
+    );
+  };
 
   return (
-    <div className="px-4 pt-5 pb-28 space-y-4 animate-pop-in">
+    <div className="px-4 pt-5 pb-28 space-y-3.5 animate-pop-in">
       {/* Header with Settings Gear */}
       <header className="flex items-center justify-between">
         <h1 className="font-display text-[20px] leading-[26px] font-semibold tracking-tight text-[var(--text)]">
@@ -127,6 +300,66 @@ export function HistoryTab({
           <Settings size={18} />
         </button>
       </header>
+
+      {/* Month Switcher + All Months Toggle */}
+      <div className="flex items-center justify-between gap-2">
+        <div
+          className={`flex items-center gap-1 px-1.5 py-1 rounded-full border transition-opacity ${
+            viewAllMonths ? 'opacity-50' : ''
+          }`}
+          style={{
+            backgroundColor: 'var(--surface)',
+            borderColor: 'var(--outline)',
+          }}
+        >
+          <button
+            type="button"
+            id="history-month-prev"
+            onClick={() => {
+              setViewAllMonths(false);
+              onChangeMonth(shiftMonth(selectedMonth, -1));
+            }}
+            aria-label="Previous month"
+            className="p-1 rounded-full text-[var(--text-secondary)] hover:text-[var(--text)] cursor-pointer"
+          >
+            <ChevronLeft size={16} />
+          </button>
+          <span
+            id="history-month-label"
+            className="text-[12.5px] font-semibold px-2 min-w-[82px] text-center text-[var(--text)] tabular-nums"
+          >
+            {formatMonthLabel(selectedMonth, locale)}
+          </span>
+          <button
+            type="button"
+            id="history-month-next"
+            onClick={() => {
+              setViewAllMonths(false);
+              onChangeMonth(shiftMonth(selectedMonth, 1));
+            }}
+            aria-label="Next month"
+            className="p-1 rounded-full text-[var(--text-secondary)] hover:text-[var(--text)] cursor-pointer"
+          >
+            <ChevronRight size={16} />
+          </button>
+        </div>
+
+        <button
+          type="button"
+          id="history-all-months"
+          onClick={() => setViewAllMonths((v) => !v)}
+          className="px-3 py-1.5 rounded-full text-[12px] font-semibold border transition-colors cursor-pointer shrink-0"
+          style={{
+            backgroundColor: viewAllMonths
+              ? 'var(--primary-soft)'
+              : 'var(--surface)',
+            borderColor: viewAllMonths ? 'var(--primary)' : 'var(--outline)',
+            color: viewAllMonths ? 'var(--primary)' : 'var(--text-secondary)',
+          }}
+        >
+          {t.allMonths}
+        </button>
+      </div>
 
       {/* Search Bar */}
       <div
@@ -190,7 +423,9 @@ export function HistoryTab({
             [
               'investment',
               t.onlyInvestment,
-              theme === 'dark' ? 'rgba(96, 165, 250, 0.16)' : 'rgba(37, 99, 235, 0.10)',
+              theme === 'dark'
+                ? 'rgba(96, 165, 250, 0.16)'
+                : 'rgba(37, 99, 235, 0.10)',
               investColor,
             ],
           ] as const
@@ -268,7 +503,9 @@ export function HistoryTab({
           {t.onlyRecurring}
         </button>
         {categories
-          .filter((c) => kindFilter === 'all' || (c.kind ?? 'expense') === kindFilter)
+          .filter(
+            (c) => kindFilter === 'all' || (c.kind ?? 'expense') === kindFilter
+          )
           .map((cat) => {
             const active = catFilter === cat.id;
             return (
@@ -291,6 +528,61 @@ export function HistoryTab({
           })}
       </div>
 
+      {/* Sort Controls: Data / Valor + Crescente / Decrescente */}
+      <div className="flex items-center justify-between gap-2">
+        <div
+          className="inline-flex p-0.5 rounded-xl border"
+          style={{
+            backgroundColor: 'var(--surface)',
+            borderColor: 'var(--outline)',
+          }}
+        >
+          <button
+            type="button"
+            id="history-sort-date"
+            onClick={() => setSortBy('date')}
+            className="px-3 py-1 rounded-lg text-[11.5px] font-semibold transition-colors cursor-pointer"
+            style={{
+              backgroundColor:
+                sortBy === 'date' ? 'var(--primary-soft)' : 'transparent',
+              color:
+                sortBy === 'date' ? 'var(--primary)' : 'var(--text-secondary)',
+            }}
+          >
+            {t.sortByDate}
+          </button>
+          <button
+            type="button"
+            id="history-sort-amount"
+            onClick={() => setSortBy('amount')}
+            className="px-3 py-1 rounded-lg text-[11.5px] font-semibold transition-colors cursor-pointer"
+            style={{
+              backgroundColor:
+                sortBy === 'amount' ? 'var(--primary-soft)' : 'transparent',
+              color:
+                sortBy === 'amount' ? 'var(--primary)' : 'var(--text-secondary)',
+            }}
+          >
+            {t.sortByAmount}
+          </button>
+        </div>
+
+        <button
+          type="button"
+          id="history-sort-dir"
+          onClick={() => setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'))}
+          className="px-3 py-1.5 rounded-xl border inline-flex items-center gap-1.5 text-[11.5px] font-semibold cursor-pointer transition-colors"
+          style={{
+            backgroundColor: 'var(--surface)',
+            borderColor: 'var(--outline)',
+            color: 'var(--text)',
+          }}
+        >
+          {sortDir === 'asc' ? <ArrowUp size={13} /> : <ArrowDown size={13} />}
+          <span>{sortDir === 'asc' ? t.sortAsc : t.sortDesc}</span>
+        </button>
+      </div>
+
       {/* Filtered Total Summary */}
       <div className="flex items-center justify-between px-1 text-[12px] text-[var(--text-secondary)]">
         <span className="tabular-nums">
@@ -298,9 +590,11 @@ export function HistoryTab({
         </span>
         <span className="tabular-nums">
           {kindFilter === 'all'
-            ? locale === 'pt-BR'
-              ? 'Saldo filtrado'
-              : 'Filtered balance'
+            ? viewAllMonths
+              ? locale === 'pt-BR'
+                ? 'Saldo filtrado'
+                : 'Filtered balance'
+              : t.balanceLabel
             : t.totalFiltered}
           :{' '}
           <strong
@@ -318,163 +612,48 @@ export function HistoryTab({
         </span>
       </div>
 
-      {/* Grouped Daily List */}
-      {grouped.length === 0 ? (
+      {/* Grouped Sections: Income ALWAYS on top, followed by Expenses/Investments */}
+      {filtered.length === 0 ? (
         <div className="econiq-card p-8 text-center text-[13px] text-[var(--text-secondary)]">
           {t.noResults}
         </div>
       ) : (
-        <div className="space-y-3">
-          {grouped.map(([dateStr, items]) => {
-            const dayNet = items.reduce((s, e) => {
-              const k = getEntryKind(e);
-              return k === 'income' ? s + e.amount : s - e.amount;
-            }, 0);
-            return (
-              <section key={dateStr} className="space-y-1.5">
-                <div className="flex items-center justify-between px-1.5">
-                  <span className="text-[12px] font-semibold text-[var(--text-secondary)]">
-                    {formatDayHeading(dateStr, locale)}
-                  </span>
-                  <span
-                    className="text-[12px] font-semibold tabular-nums"
-                    style={{
-                      color:
-                        dayNet > 0
-                          ? 'var(--primary)'
-                          : 'var(--text-secondary)',
-                    }}
-                  >
-                    {dayNet > 0 ? '+' : ''}
-                    {formatCurrency(dayNet, locale, currency)}
-                  </span>
-                </div>
-                <div className="econiq-card overflow-hidden">
-                  <ul className="divide-y divide-[var(--outline)]">
-                    {items.map((entry) => {
-                      const cat = catMap.get(entry.categoryId);
-                      const kind = getEntryKind(entry);
-                      const catColor = cat
-                        ? theme === 'dark'
-                          ? cat.colorDark
-                          : cat.colorLight
-                        : 'var(--text-secondary)';
-                      const amountColor =
-                        kind === 'income'
-                          ? 'var(--primary)'
-                          : kind === 'investment'
-                          ? investColor
-                          : 'var(--text)';
-                      return (
-                        <li
-                          key={entry.id}
-                          className="px-3.5 py-3 flex items-center justify-between gap-2.5"
-                        >
-                          <div className="flex items-center gap-3 min-w-0">
-                            <div
-                              className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
-                              style={{
-                                backgroundColor: `${catColor}1F`,
-                                color: catColor,
-                              }}
-                            >
-                              <CategoryIcon
-                                name={cat?.icon ?? 'Package'}
-                                size={18}
-                              />
-                            </div>
-                            <div className="min-w-0">
-                              <div className="text-[14px] font-medium text-[var(--text)] truncate flex items-center gap-1.5">
-                                <span className="truncate">
-                                  {entry.note ||
-                                    (cat ? getCategoryName(cat, locale) : '')}
-                                </span>
-                                {kind === 'investment' && (
-                                  <span
-                                    className="w-1.5 h-1.5 rounded-full shrink-0"
-                                    style={{ backgroundColor: investColor }}
-                                    title={t.kindInvestment}
-                                  />
-                                )}
-                                {entry.avoidable && (
-                                  <span
-                                    className="w-1.5 h-1.5 rounded-full shrink-0"
-                                    style={{ backgroundColor: 'var(--warn-chart)' }}
-                                    title={t.avoidableTag}
-                                  />
-                                )}
-                                {entry.recurringRuleId && (
-                                  <Repeat
-                                    size={11}
-                                    className="shrink-0 text-[var(--primary)]"
-                                  />
-                                )}
-                              </div>
-                              <div className="flex items-center gap-1.5 mt-0.5">
-                                <span className="text-[12px] text-[var(--text-secondary)] truncate">
-                                  {cat ? getCategoryName(cat, locale) : ''}
-                                </span>
-                                {kind === 'expense' && (
-                                  <button
-                                    type="button"
-                                    id={`history-paid-toggle-${entry.id}`}
-                                    onClick={() => onTogglePaid(entry.id)}
-                                    className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold shrink-0 cursor-pointer transition-colors"
-                                    style={{
-                                      backgroundColor:
-                                        entry.paid === false
-                                          ? 'var(--alert-soft)'
-                                          : 'var(--primary-soft)',
-                                      color:
-                                        entry.paid === false
-                                          ? 'var(--alert)'
-                                          : 'var(--primary)',
-                                    }}
-                                  >
-                                    {entry.paid === false ? t.unpaidTag : t.paidTag}
-                                  </button>
-                                )}
-                              </div>
-                            </div>
-                          </div>
+        <div className="space-y-4">
+          {incomeEntries.length > 0 && (
+            <section id="history-section-income" className="space-y-1.5">
+              <div className="flex items-center justify-between px-1.5">
+                <span className="text-[12px] font-semibold text-[var(--primary)]">
+                  {t.incomeSectionTitle} ({incomeEntries.length})
+                </span>
+                <span className="text-[12px] font-bold text-[var(--primary)] tabular-nums">
+                  +{formatCurrency(incomeTotal, locale, currency)}
+                </span>
+              </div>
+              <div className="econiq-card overflow-hidden">
+                <ul className="divide-y divide-[var(--outline)]">
+                  {incomeEntries.map(renderEntryRow)}
+                </ul>
+              </div>
+            </section>
+          )}
 
-                          <div className="flex items-center gap-2 shrink-0">
-                            <span
-                              className="text-[14px] font-semibold tabular-nums"
-                              style={{ color: amountColor }}
-                            >
-                              {kind === 'income' ? '+' : ''}
-                              {formatCurrency(entry.amount, locale, currency)}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => onEditExpense(entry)}
-                              aria-label={t.editEntryTitle}
-                              className="p-1.5 rounded-lg text-[var(--text-secondary)] hover:text-[var(--primary)] hover:bg-[var(--primary-soft)] transition-colors cursor-pointer"
-                            >
-                              <Pencil size={14} />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (window.confirm(t.confirmDelete)) {
-                                  onDeleteExpense(entry.id);
-                                }
-                              }}
-                              aria-label={t.delete}
-                              className="p-1.5 rounded-lg text-[var(--text-secondary)] hover:text-[var(--alert)] hover:bg-[var(--alert-soft)] transition-colors cursor-pointer"
-                            >
-                              <Trash2 size={14} />
-                            </button>
-                          </div>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </div>
-              </section>
-            );
-          })}
+          {outflowEntries.length > 0 && (
+            <section id="history-section-expenses" className="space-y-1.5">
+              <div className="flex items-center justify-between px-1.5">
+                <span className="text-[12px] font-semibold text-[var(--text-secondary)]">
+                  {t.expensesSectionTitle} ({outflowEntries.length})
+                </span>
+                <span className="text-[12px] font-bold text-[var(--text)] tabular-nums">
+                  {formatCurrency(outflowTotal, locale, currency)}
+                </span>
+              </div>
+              <div className="econiq-card overflow-hidden">
+                <ul className="divide-y divide-[var(--outline)]">
+                  {outflowEntries.map(renderEntryRow)}
+                </ul>
+              </div>
+            </section>
+          )}
         </div>
       )}
     </div>

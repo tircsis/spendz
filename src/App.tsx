@@ -117,8 +117,10 @@ export function App() {
             locale={store.settings.locale}
             currency={store.settings.currency}
             theme={store.settings.theme}
+            selectedMonth={store.selectedMonth}
             categories={store.categories}
             expenses={store.expenses}
+            onChangeMonth={store.setSelectedMonth}
             onEditExpense={openEditExpense}
             onTogglePaid={store.toggleExpensePaid}
             onDeleteExpense={store.deleteExpense}
