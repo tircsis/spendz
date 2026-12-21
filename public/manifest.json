@@ -1,0 +1,18 @@
+{
+  "name": "Econiq: Gestão de Gastos",
+  "short_name": "Econiq",
+  "description": "Registre gastos, veja gráficos claros e descubra onde economizar todo mês.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0D1210",
+  "theme_color": "#057A55",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

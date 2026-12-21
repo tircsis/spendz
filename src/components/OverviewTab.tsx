@@ -1,0 +1,546 @@
+import {
+  AlertTriangle,
+  ArrowDownRight,
+  ArrowRight,
+  ArrowUpRight,
+  Building2,
+  CheckCircle2,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Flame,
+  Lightbulb,
+  Moon,
+  Repeat,
+  Sun,
+  User,
+} from 'lucide-react';
+import {
+  computeMonthlyCashflow,
+  computeSavingsAlerts,
+  computeTopExpense,
+  filterExpensesByMonth,
+  getEntryKind,
+} from '../lib/analytics';
+import {
+  formatCurrency,
+  formatDayHeading,
+  formatMonthLabel,
+  getCategoryName,
+  shiftMonth,
+  STRINGS,
+} from '../lib/i18n';
+import type {
+  Category,
+  Currency,
+  Expense,
+  Locale,
+  Profile,
+  Theme,
+} from '../types/finance';
+import { CategoryIcon } from './CategoryIcon';
+import { EconiqLogo } from './EconiqLogo';
+
+interface OverviewTabProps {
+  locale: Locale;
+  currency: Currency;
+  theme: Theme;
+  monthlyLimit: number;
+  selectedMonth: string;
+  activeProfile: Profile;
+  categories: Category[];
+  expenses: Expense[];
+  onChangeMonth: (monthKey: string) => void;
+  onToggleTheme: () => void;
+  onSeeAll: () => void;
+  onOpenSettings: () => void;
+  onOpenProfiles: () => void;
+  onEditExpense: (expense: Expense) => void;
+  onInspectCategory: (categoryId: string) => void;
+}
+
+export function OverviewTab({
+  locale,
+  currency,
+  theme,
+  monthlyLimit,
+  selectedMonth,
+  activeProfile,
+  categories,
+  expenses,
+  onChangeMonth,
+  onToggleTheme,
+  onSeeAll,
+  onOpenSettings,
+  onOpenProfiles,
+  onEditExpense,
+  onInspectCategory,
+}: OverviewTabProps) {
+  const t = STRINGS[locale];
+  const monthEntries = filterExpensesByMonth(expenses, selectedMonth).sort(
+    (a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt)
+  );
+  const cashflow = computeMonthlyCashflow(expenses, selectedMonth);
+  const totalSpent = cashflow.expenses;
+  const catMap = new Map(categories.map((c) => [c.id, c]));
+
+  const limitPct = monthlyLimit > 0 ? Math.min((totalSpent / monthlyLimit) * 100, 100) : 0;
+  const rawPct = monthlyLimit > 0 ? Math.round((totalSpent / monthlyLimit) * 100) : 0;
+  const diff = monthlyLimit - totalSpent;
+  const isOver = monthlyLimit > 0 && totalSpent > monthlyLimit;
+  const isWarn = monthlyLimit > 0 && !isOver && rawPct >= 80;
+
+  const investColor = theme === 'dark' ? '#60A5FA' : '#2563EB';
+  const topExpense = computeTopExpense(expenses, categories, selectedMonth);
+  const alerts = computeSavingsAlerts({
+    allExpenses: expenses,
+    categories,
+    monthKey: selectedMonth,
+    monthlyLimit,
+    locale,
+    currency,
+  }).slice(0, 2);
+
+  const recentEntries = monthEntries.slice(0, 5);
+
+  return (
+    <div className="px-4 pt-5 pb-28 space-y-4 animate-pop-in">
+      {/* Top Bar */}
+      <header className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <EconiqLogo size={32} className="shrink-0" />
+          <h1 className="font-display text-[20px] leading-[26px] font-semibold tracking-tight text-[var(--text)] truncate">
+            {t.tabOverview}
+          </h1>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            id="overview-profile-btn"
+            onClick={onOpenProfiles}
+            className="h-9 px-2.5 rounded-full border flex items-center gap-1.5 max-w-[165px] transition-colors cursor-pointer"
+            style={{
+              backgroundColor: 'var(--surface)',
+              borderColor: 'var(--outline)',
+              color: 'var(--text)',
+            }}
+          >
+            {activeProfile.type === 'business' ? (
+              <Building2 size={14} className="text-[var(--primary)] shrink-0" />
+            ) : (
+              <User size={14} className="text-[var(--primary)] shrink-0" />
+            )}
+            <span className="text-[12px] font-semibold truncate">
+              {activeProfile.name}
+            </span>
+            <ChevronDown size={13} className="text-[var(--text-secondary)] shrink-0" />
+          </button>
+          <button
+            type="button"
+            id="overview-theme-toggle"
+            onClick={onToggleTheme}
+            aria-label={theme === 'dark' ? t.themeLight : t.themeDark}
+            className="w-9 h-9 rounded-full border flex items-center justify-center transition-colors cursor-pointer shrink-0"
+            style={{
+              backgroundColor: 'var(--surface)',
+              borderColor: 'var(--outline)',
+              color: 'var(--text-secondary)',
+            }}
+          >
+            {theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
+          </button>
+        </div>
+      </header>
+
+      {/* Block 1: Month Summary Header (Saldo, Receitas, Despesas, Investido & Teto) */}
+      <section className="econiq-card p-5 space-y-4">
+        <div className="flex items-center justify-between">
+          <span className="text-[13px] font-medium text-[var(--text-secondary)]">
+            {t.balanceLabel}
+          </span>
+          {/* Month Switcher */}
+          <div
+            className="flex items-center gap-1 px-1.5 py-1 rounded-full border"
+            style={{
+              backgroundColor: 'var(--bg)',
+              borderColor: 'var(--outline)',
+            }}
+          >
+            <button
+              type="button"
+              id="month-prev-btn"
+              onClick={() => onChangeMonth(shiftMonth(selectedMonth, -1))}
+              aria-label="Previous month"
+              className="p-1 rounded-full text-[var(--text-secondary)] hover:text-[var(--text)] cursor-pointer"
+            >
+              <ChevronLeft size={15} />
+            </button>
+            <span className="text-[12px] font-semibold px-1.5 min-w-[74px] text-center text-[var(--text)] tabular-nums">
+              {formatMonthLabel(selectedMonth, locale)}
+            </span>
+            <button
+              type="button"
+              id="month-next-btn"
+              onClick={() => onChangeMonth(shiftMonth(selectedMonth, 1))}
+              aria-label="Next month"
+              className="p-1 rounded-full text-[var(--text-secondary)] hover:text-[var(--text)] cursor-pointer"
+            >
+              <ChevronRight size={15} />
+            </button>
+          </div>
+        </div>
+
+        <div
+          id="overview-balance-value"
+          className="font-display text-[30px] leading-[36px] font-bold tabular-nums tracking-tight"
+          style={{
+            color: cashflow.balance < 0 ? 'var(--alert)' : 'var(--text)',
+          }}
+        >
+          {formatCurrency(cashflow.balance, locale, currency)}
+        </div>
+
+        {/* 3-Column Cashflow Breakdown: Receitas | Despesas | Investido */}
+        <div
+          className="grid grid-cols-3 gap-2 pt-3 border-t"
+          style={{ borderColor: 'var(--outline)' }}
+        >
+          <div className="min-w-0">
+            <div className="text-[11px] font-medium text-[var(--text-secondary)]">
+              {t.incomeLabel}
+            </div>
+            <div
+              id="overview-income-value"
+              className="text-[13px] font-bold tabular-nums truncate mt-0.5"
+              style={{ color: 'var(--primary)' }}
+            >
+              {formatCurrency(cashflow.income, locale, currency)}
+            </div>
+          </div>
+          <div className="min-w-0">
+            <div className="text-[11px] font-medium text-[var(--text-secondary)]">
+              {t.expensesLabel}
+            </div>
+            <div
+              id="overview-expenses-value"
+              className="text-[13px] font-bold tabular-nums truncate mt-0.5"
+              style={{ color: 'var(--alert)' }}
+            >
+              {formatCurrency(cashflow.expenses, locale, currency)}
+            </div>
+          </div>
+          <div className="min-w-0">
+            <div className="text-[11px] font-medium text-[var(--text-secondary)]">
+              {t.investedLabel}
+            </div>
+            <div
+              id="overview-invested-value"
+              className="text-[13px] font-bold tabular-nums truncate mt-0.5"
+              style={{ color: investColor }}
+            >
+              {formatCurrency(cashflow.investments, locale, currency)}
+            </div>
+          </div>
+        </div>
+
+        {monthlyLimit > 0 ? (
+          <div className="space-y-2 pt-1">
+            <div
+              className="w-full h-2.5 rounded-full overflow-hidden"
+              style={{ backgroundColor: 'var(--bg)' }}
+            >
+              <div
+                className="h-full rounded-full transition-all duration-500"
+                style={{
+                  width: `${limitPct}%`,
+                  backgroundColor: isOver
+                    ? 'var(--alert)'
+                    : isWarn
+                    ? 'var(--warn-chart)'
+                    : 'var(--primary)',
+                }}
+              />
+            </div>
+            <div className="flex items-center justify-between text-[12px] tabular-nums">
+              <span
+                className="font-semibold"
+                style={{
+                  color: isOver
+                    ? 'var(--alert)'
+                    : isWarn
+                    ? 'var(--warn-text)'
+                    : 'var(--text-secondary)',
+                }}
+              >
+                {rawPct}% {t.ofLimitUsed}
+              </span>
+              <span className="text-[var(--text-secondary)]">
+                {isOver ? (
+                  <strong className="text-[var(--alert)]">
+                    {formatCurrency(Math.abs(diff), locale, currency)} {t.overLimit}
+                  </strong>
+                ) : (
+                  <>
+                    {t.remaining}{' '}
+                    <strong className="text-[var(--text)]">
+                      {formatCurrency(diff, locale, currency)}
+                    </strong>
+                  </>
+                )}
+              </span>
+            </div>
+          </div>
+        ) : (
+          <div className="flex items-center justify-between text-[12px]">
+            <span className="text-[var(--text-secondary)]">{t.noLimitSet}</span>
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              className="font-semibold text-[var(--primary)] cursor-pointer"
+            >
+              {t.setLimitCta}
+            </button>
+          </div>
+        )}
+      </section>
+
+      {/* Block 2: Top Expense Highlight ("Maior Vilão do Mês") */}
+      {topExpense && (
+        <section
+          className="econiq-card p-4 cursor-pointer active:scale-[0.99] transition-transform"
+          onClick={() => onInspectCategory(topExpense.category.id)}
+        >
+          <div className="flex items-center justify-between mb-3">
+            <div className="flex items-center gap-2">
+              <span
+                className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold"
+                style={{
+                  backgroundColor: 'var(--alert-soft)',
+                  color: 'var(--alert)',
+                }}
+              >
+                <Flame size={12} />
+                {t.topExpenseTitle}
+              </span>
+            </div>
+            {topExpense.deltaPercent !== null ? (
+              <span
+                className="inline-flex items-center gap-0.5 text-[11px] font-semibold px-2 py-0.5 rounded-full tabular-nums"
+                style={{
+                  backgroundColor:
+                    topExpense.deltaPercent > 0
+                      ? 'var(--alert-soft)'
+                      : 'var(--primary-soft)',
+                  color:
+                    topExpense.deltaPercent > 0
+                      ? 'var(--alert)'
+                      : 'var(--primary)',
+                }}
+              >
+                {topExpense.deltaPercent > 0 ? (
+                  <ArrowUpRight size={12} />
+                ) : (
+                  <ArrowDownRight size={12} />
+                )}
+                {Math.abs(Math.round(topExpense.deltaPercent))}% {t.vsLastMonth}
+              </span>
+            ) : (
+              <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+                {t.newThisMonth}
+              </span>
+            )}
+          </div>
+
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div
+                className="w-11 h-11 rounded-2xl flex items-center justify-center shrink-0"
+                style={{
+                  backgroundColor: 'var(--alert-soft)',
+                  color: 'var(--alert)',
+                }}
+              >
+                <CategoryIcon name={topExpense.category.icon} size={22} />
+              </div>
+              <div className="min-w-0">
+                <div className="text-[15px] font-semibold text-[var(--text)] truncate">
+                  {getCategoryName(topExpense.category, locale)}
+                </div>
+                <div className="text-[12px] text-[var(--text-secondary)] tabular-nums">
+                  {Math.round(topExpense.sharePercent)}% {t.ofSpending} •{' '}
+                  {topExpense.count}x
+                </div>
+              </div>
+            </div>
+            <div className="font-display text-[20px] font-bold text-[var(--alert)] tabular-nums shrink-0">
+              {formatCurrency(topExpense.amount, locale, currency)}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* Block 3: Savings Radar ("Onde Economizar") */}
+      <section className="econiq-card p-4 space-y-3">
+        <div className="flex items-center gap-2">
+          <Lightbulb size={16} className="text-[var(--primary)]" />
+          <h2 className="text-[15px] leading-[20px] font-semibold text-[var(--text)]">
+            {t.savingsRadarTitle}
+          </h2>
+        </div>
+
+        {alerts.length > 0 ? (
+          <div className="space-y-2.5">
+            {alerts.map((alert) => {
+              const isAlert = alert.severity === 'alert';
+              return (
+                <div
+                  key={alert.id}
+                  className="p-3 rounded-xl flex items-start gap-2.5"
+                  style={{
+                    backgroundColor: isAlert
+                      ? 'var(--alert-soft)'
+                      : 'var(--warn-soft)',
+                  }}
+                >
+                  <AlertTriangle
+                    size={16}
+                    className="shrink-0 mt-0.5"
+                    style={{
+                      color: isAlert ? 'var(--alert)' : 'var(--warn-text)',
+                    }}
+                  />
+                  <div className="min-w-0 space-y-0.5">
+                    <div
+                      className="text-[13px] font-semibold"
+                      style={{
+                        color: isAlert ? 'var(--alert)' : 'var(--warn-text)',
+                      }}
+                    >
+                      {alert.title}
+                    </div>
+                    <p className="text-[12px] leading-[17px] text-[var(--text)] opacity-90">
+                      {alert.body}
+                    </p>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div
+            className="p-3 rounded-xl flex items-start gap-2.5"
+            style={{ backgroundColor: 'var(--primary-soft)' }}
+          >
+            <CheckCircle2
+              size={16}
+              className="shrink-0 mt-0.5 text-[var(--primary)]"
+            />
+            <div>
+              <div className="text-[13px] font-semibold text-[var(--primary)]">
+                {t.allGoodTitle}
+              </div>
+              <p className="text-[12px] leading-[17px] text-[var(--text-secondary)]">
+                {t.allGoodBody}
+              </p>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* Block 4: Recent Entries (compact list of 5) */}
+      <section className="econiq-card p-4 space-y-2">
+        <div className="flex items-center justify-between mb-1">
+          <h2 className="text-[15px] leading-[20px] font-semibold text-[var(--text)]">
+            {t.recentEntries}
+          </h2>
+          {monthEntries.length > 0 && (
+            <button
+              type="button"
+              id="overview-see-all"
+              onClick={onSeeAll}
+              className="inline-flex items-center gap-1 text-[12px] font-semibold text-[var(--primary)] cursor-pointer"
+            >
+              <span>{t.seeAll}</span>
+              <ArrowRight size={13} />
+            </button>
+          )}
+        </div>
+
+        {recentEntries.length === 0 ? (
+          <div className="py-6 text-center space-y-1">
+            <div className="text-[14px] font-semibold text-[var(--text)]">
+              {t.emptyMonthTitle}
+            </div>
+            <p className="text-[12px] text-[var(--text-secondary)]">
+              {t.emptyMonthBody}
+            </p>
+          </div>
+        ) : (
+          <ul className="divide-y divide-[var(--outline)]">
+            {recentEntries.map((entry) => {
+              const cat = catMap.get(entry.categoryId);
+              const kind = getEntryKind(entry);
+              const catColor = cat
+                ? theme === 'dark'
+                  ? cat.colorDark
+                  : cat.colorLight
+                : 'var(--text-secondary)';
+              const amountColor =
+                kind === 'income'
+                  ? 'var(--primary)'
+                  : kind === 'investment'
+                  ? investColor
+                  : 'var(--text)';
+              return (
+                <li key={entry.id}>
+                  <button
+                    type="button"
+                    onClick={() => onEditExpense(entry)}
+                    className="w-full py-2.5 flex items-center justify-between gap-3 text-left hover:opacity-80 transition-opacity cursor-pointer"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div
+                        className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+                        style={{
+                          backgroundColor: `${catColor}1F`,
+                          color: catColor,
+                        }}
+                      >
+                        <CategoryIcon name={cat?.icon ?? 'Package'} size={18} />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-[14px] font-medium text-[var(--text)] truncate flex items-center gap-1.5">
+                          <span className="truncate">
+                            {entry.note ||
+                              (cat ? getCategoryName(cat, locale) : '')}
+                          </span>
+                          {entry.recurringRuleId && (
+                            <Repeat
+                              size={11}
+                              className="shrink-0 text-[var(--primary)]"
+                            />
+                          )}
+                        </div>
+                        <div className="text-[12px] text-[var(--text-secondary)]">
+                          {cat ? getCategoryName(cat, locale) : ''} •{' '}
+                          {formatDayHeading(entry.date, locale)}
+                        </div>
+                      </div>
+                    </div>
+                    <div
+                      className="text-[14px] font-semibold tabular-nums shrink-0"
+                      style={{ color: amountColor }}
+                    >
+                      {kind === 'income' ? '+' : ''}
+                      {formatCurrency(entry.amount, locale, currency)}
+                    </div>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+    </div>
+  );
+}
