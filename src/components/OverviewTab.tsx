@@ -3,6 +3,7 @@ import {
   ArrowDownRight,
   ArrowRight,
   ArrowUpRight,
+  BellRing,
   Building2,
   CheckCircle2,
   ChevronDown,
@@ -29,6 +30,7 @@ import {
   getCategoryName,
   shiftMonth,
   STRINGS,
+  toDateStr,
 } from '../lib/i18n';
 import type {
   Category,
@@ -56,6 +58,7 @@ interface OverviewTabProps {
   onOpenSettings: () => void;
   onOpenProfiles: () => void;
   onEditExpense: (expense: Expense) => void;
+  onTogglePaid: (id: string) => void;
   onInspectCategory: (categoryId: string) => void;
 }
 
@@ -74,12 +77,17 @@ export function OverviewTab({
   onOpenSettings,
   onOpenProfiles,
   onEditExpense,
+  onTogglePaid,
   onInspectCategory,
 }: OverviewTabProps) {
   const t = STRINGS[locale];
+  const todayStr = toDateStr(new Date());
   const monthEntries = filterExpensesByMonth(expenses, selectedMonth).sort(
     (a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt)
   );
+  const unpaidBills = expenses
+    .filter((e) => getEntryKind(e) === 'expense' && e.paid === false)
+    .sort((a, b) => a.date.localeCompare(b.date));
   const cashflow = computeMonthlyCashflow(expenses, selectedMonth);
   const totalSpent = cashflow.expenses;
   const catMap = new Map(categories.map((c) => [c.id, c]));
@@ -447,6 +455,84 @@ export function OverviewTab({
         )}
       </section>
 
+      {/* Bills Due Reminder Card ("Contas a pagar") */}
+      {unpaidBills.length > 0 && (
+        <section id="overview-bills-due" className="econiq-card p-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <BellRing size={16} className="text-[var(--alert)]" />
+              <h2 className="text-[15px] leading-[20px] font-semibold text-[var(--text)]">
+                {t.billsDueTitle}
+              </h2>
+            </div>
+            <span
+              className="text-[11px] font-semibold px-2 py-0.5 rounded-full tabular-nums"
+              style={{
+                backgroundColor: 'var(--alert-soft)',
+                color: 'var(--alert)',
+              }}
+            >
+              {unpaidBills.length}
+            </span>
+          </div>
+
+          <div className="space-y-2">
+            {unpaidBills.slice(0, 4).map((bill) => {
+              const isOverdue = bill.date < todayStr;
+              const isToday = bill.date === todayStr;
+              const statusLabel = isOverdue
+                ? t.overdue
+                : isToday
+                ? t.dueToday
+                : formatDayHeading(bill.date, locale);
+              const cat = catMap.get(bill.categoryId);
+              return (
+                <div
+                  key={bill.id}
+                  className="p-2.5 rounded-xl border flex items-center justify-between gap-2.5"
+                  style={{
+                    backgroundColor: 'var(--bg)',
+                    borderColor: isOverdue || isToday ? 'var(--alert)' : 'var(--outline)',
+                  }}
+                >
+                  <div className="min-w-0">
+                    <div className="text-[13.5px] font-semibold text-[var(--text)] truncate">
+                      {bill.note || (cat ? getCategoryName(cat, locale) : '')}
+                    </div>
+                    <div className="flex items-center gap-1.5 text-[11.5px] tabular-nums">
+                      <span
+                        className="font-semibold"
+                        style={{
+                          color: isOverdue || isToday ? 'var(--alert)' : 'var(--warn-text)',
+                        }}
+                      >
+                        {statusLabel}
+                      </span>
+                      <span className="text-[var(--text-secondary)]">•</span>
+                      <span className="font-semibold text-[var(--text)]">
+                        {formatCurrency(bill.amount, locale, currency)}
+                      </span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    id={`bill-mark-paid-${bill.id}`}
+                    onClick={() => onTogglePaid(bill.id)}
+                    className="px-2.5 py-1.5 rounded-lg text-[11.5px] font-semibold shrink-0 cursor-pointer transition-colors"
+                    style={{
+                      backgroundColor: 'var(--primary-soft)',
+                      color: 'var(--primary)',
+                    }}
+                  >
+                    {t.markAsPaid}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
       {/* Block 4: Recent Entries (compact list of 5) */}
       <section className="econiq-card p-4 space-y-2">
         <div className="flex items-center justify-between mb-1">
@@ -480,6 +566,7 @@ export function OverviewTab({
             {recentEntries.map((entry) => {
               const cat = catMap.get(entry.categoryId);
               const kind = getEntryKind(entry);
+              const isUnpaid = kind === 'expense' && entry.paid === false;
               const catColor = cat
                 ? theme === 'dark'
                   ? cat.colorDark
@@ -514,6 +601,17 @@ export function OverviewTab({
                             {entry.note ||
                               (cat ? getCategoryName(cat, locale) : '')}
                           </span>
+                          {isUnpaid && (
+                            <span
+                              className="px-1.5 py-0.5 rounded-full text-[9.5px] font-semibold shrink-0"
+                              style={{
+                                backgroundColor: 'var(--alert-soft)',
+                                color: 'var(--alert)',
+                              }}
+                            >
+                              {t.unpaidTag}
+                            </span>
+                          )}
                           {entry.recurringRuleId && (
                             <Repeat
                               size={11}

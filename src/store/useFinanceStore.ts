@@ -6,6 +6,7 @@ import {
   DEFAULT_SETTINGS,
 } from '../data/defaults';
 import { detectInitialLocale, getMonthKey } from '../lib/i18n';
+import { cancelBillReminder, scheduleBillReminder } from '../lib/notifications';
 import { materializeRecurringForMonth } from '../lib/recurringEngine';
 import type {
   AppSettings,
@@ -296,10 +297,18 @@ export function useFinanceStore() {
         const newExpense: Expense = {
           ...input,
           kind,
+          paid: kind === 'expense' ? input.paid ?? true : true,
           id,
           recurringRuleId: ruleId,
           createdAt: nowIso,
         };
+        if (kind === 'expense' && newExpense.paid === false) {
+          void scheduleBillReminder(
+            newExpense,
+            prev.settings.locale,
+            prev.settings.currency
+          );
+        }
         return {
           ...prev,
           expenses: [newExpense, ...prev.expenses],
@@ -311,13 +320,48 @@ export function useFinanceStore() {
   );
 
   const updateExpense = useCallback((id: string, patch: Partial<Expense>) => {
-    setState((prev) => ({
-      ...prev,
-      expenses: prev.expenses.map((e) => (e.id === id ? { ...e, ...patch } : e)),
-    }));
+    setState((prev) => {
+      const nextExpenses = prev.expenses.map((e) => {
+        if (e.id !== id) return e;
+        const updated: Expense = { ...e, ...patch };
+        if ((updated.kind ?? 'expense') === 'expense' && updated.paid === false) {
+          void scheduleBillReminder(
+            updated,
+            prev.settings.locale,
+            prev.settings.currency
+          );
+        } else {
+          void cancelBillReminder(id);
+        }
+        return updated;
+      });
+      return { ...prev, expenses: nextExpenses };
+    });
+  }, []);
+
+  const toggleExpensePaid = useCallback((id: string) => {
+    setState((prev) => {
+      const nextExpenses = prev.expenses.map((e) => {
+        if (e.id !== id) return e;
+        const nextPaid = !(e.paid ?? true);
+        const updated: Expense = { ...e, paid: nextPaid };
+        if (nextPaid) {
+          void cancelBillReminder(id);
+        } else {
+          void scheduleBillReminder(
+            updated,
+            prev.settings.locale,
+            prev.settings.currency
+          );
+        }
+        return updated;
+      });
+      return { ...prev, expenses: nextExpenses };
+    });
   }, []);
 
   const deleteExpense = useCallback((id: string) => {
+    void cancelBillReminder(id);
     setState((prev) => ({
       ...prev,
       expenses: prev.expenses.filter((e) => e.id !== id),
@@ -489,6 +533,7 @@ export function useFinanceStore() {
     updateSettings,
     addExpense,
     updateExpense,
+    toggleExpensePaid,
     deleteExpense,
     toggleRecurringRule,
     deleteRecurringRule,

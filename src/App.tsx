@@ -92,6 +92,7 @@ export function App() {
             onOpenSettings={() => setSettingsOpen(true)}
             onOpenProfiles={() => setProfilesOpen(true)}
             onEditExpense={openEditExpense}
+            onTogglePaid={store.toggleExpensePaid}
             onInspectCategory={handleInspectCategory}
           />
         )}
@@ -119,6 +120,7 @@ export function App() {
             categories={store.categories}
             expenses={store.expenses}
             onEditExpense={openEditExpense}
+            onTogglePaid={store.toggleExpensePaid}
             onDeleteExpense={store.deleteExpense}
             onOpenSettings={() => setSettingsOpen(true)}
           />

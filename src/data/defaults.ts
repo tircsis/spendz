@@ -299,7 +299,8 @@ function makeEntry(
   note: string,
   avoidable = false,
   recurringRuleId?: string,
-  kind: TransactionKind = 'expense'
+  kind: TransactionKind = 'expense',
+  paid = true
 ): Expense {
   return {
     id,
@@ -308,6 +309,7 @@ function makeEntry(
     date,
     note,
     avoidable,
+    paid,
     kind,
     recurringRuleId,
     createdAt: `${date}T12:00:00Z`,
@@ -387,8 +389,8 @@ export function buildSeedExpenses(): Expense[] {
     makeEntry('dec-inv-2', 400, 'stocks', '2026-12-15', 'Ações/FIIs', false, undefined, 'investment'),
     makeEntry('dec-1', 1450, 'housing', '2026-12-05', 'Aluguel', false, 'rec-rent'),
     makeEntry('dec-2', 119.9, 'housing', '2026-12-10', 'Internet', false, 'rec-internet'),
-    makeEntry('dec-2b', 188, 'housing', '2026-12-14', 'Luz'),
-    makeEntry('dec-2c', 79, 'housing', '2026-12-15', 'Água'),
+    makeEntry('dec-2b', 188, 'housing', '2026-12-21', 'Luz', false, undefined, 'expense', false),
+    makeEntry('dec-2c', 79, 'housing', '2026-12-22', 'Água', false, undefined, 'expense', false),
     makeEntry('dec-3', 55.9, 'subscriptions', '2026-12-12', 'Streaming', true, 'rec-streaming'),
     makeEntry('dec-4', 345, 'groceries', '2026-12-03', 'Supermercado'),
     makeEntry('dec-5', 180, 'groceries', '2026-12-14', 'Feira'),

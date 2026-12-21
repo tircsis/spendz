@@ -78,6 +78,7 @@ export function QuickEntrySheet({
   const [date, setDate] = useState(todayStr);
   const [note, setNote] = useState('');
   const [avoidable, setAvoidable] = useState(false);
+  const [paid, setPaid] = useState(true);
   const [repeatMonthly, setRepeatMonthly] = useState(false);
   const [error, setError] = useState('');
 
@@ -104,6 +105,7 @@ export function QuickEntrySheet({
       setDate(editingExpense.date);
       setNote(editingExpense.note);
       setAvoidable(editingExpense.avoidable);
+      setPaid(editingExpense.paid ?? true);
       setRepeatMonthly(Boolean(editingExpense.recurringRuleId));
     } else {
       setKind('expense');
@@ -112,6 +114,7 @@ export function QuickEntrySheet({
       setDate(todayStr);
       setNote('');
       setAvoidable(false);
+      setPaid(true);
       setRepeatMonthly(false);
     }
     const timer = setTimeout(() => amountInputRef.current?.focus(), 140);
@@ -245,6 +248,7 @@ export function QuickEntrySheet({
         date,
         note: note.trim(),
         avoidable: kind === 'expense' ? avoidable : false,
+        paid: kind === 'expense' ? paid : true,
         kind,
         recurringRuleId: editingExpense?.recurringRuleId,
       },
@@ -384,6 +388,15 @@ export function QuickEntrySheet({
             >
               <ScanLine size={15} />
               <span>{t.scanReceiptBtn}</span>
+              <span
+                className="px-1.5 py-0.5 rounded-full text-[9.5px] font-bold uppercase tracking-wide"
+                style={{
+                  backgroundColor: 'var(--warn-soft)',
+                  color: 'var(--warn-text)',
+                }}
+              >
+                BETA
+              </span>
             </button>
 
             {scannerOpen && (
@@ -491,6 +504,9 @@ export function QuickEntrySheet({
                     <span className="truncate">{t.scanTryBill}</span>
                   </button>
                 </div>
+                <p className="text-[11px] leading-[15px] text-center text-[var(--text-secondary)] pt-0.5">
+                  {t.scanBetaNote}
+                </p>
               </div>
             )}
 
@@ -695,12 +711,52 @@ export function QuickEntrySheet({
               ref={dateInputRef}
               type="date"
               value={date}
-              onChange={(e) => setDate(e.target.value || todayStr)}
+              onChange={(e) => {
+                const nextDate = e.target.value || todayStr;
+                setDate(nextDate);
+                if (!editingExpense && kind === 'expense' && nextDate > todayStr) {
+                  setPaid(false);
+                }
+              }}
               className="absolute inset-0 opacity-0 cursor-pointer"
               aria-label={t.pickDate}
             />
           </button>
         </div>
+
+        {/* Payment Status: Pago | Não pago (expenses only) */}
+        {kind === 'expense' && (
+          <div className="grid grid-cols-2 gap-2 mb-3">
+            <button
+              type="button"
+              id="sheet-status-paid"
+              onClick={() => setPaid(true)}
+              className="py-2 px-3 rounded-xl border text-[12.5px] font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+              style={{
+                backgroundColor: paid ? 'var(--primary-soft)' : 'var(--bg)',
+                borderColor: paid ? 'var(--primary)' : 'var(--outline)',
+                color: paid ? 'var(--primary)' : 'var(--text-secondary)',
+              }}
+            >
+              <CheckCircle2 size={14} />
+              <span>{t.paidTag}</span>
+            </button>
+            <button
+              type="button"
+              id="sheet-status-unpaid"
+              onClick={() => setPaid(false)}
+              className="py-2 px-3 rounded-xl border text-[12.5px] font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+              style={{
+                backgroundColor: !paid ? 'var(--alert-soft)' : 'var(--bg)',
+                borderColor: !paid ? 'var(--alert)' : 'var(--outline)',
+                color: !paid ? 'var(--alert)' : 'var(--text-secondary)',
+              }}
+            >
+              <Calendar size={14} />
+              <span>{t.unpaidTag}</span>
+            </button>
+          </div>
+        )}
 
         {/* Note input + clickable suggestion chips */}
         <div className="space-y-2 mb-4">

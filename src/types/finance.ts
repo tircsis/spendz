@@ -36,6 +36,7 @@ export interface Expense {
   date: string; // YYYY-MM-DD
   note: string;
   avoidable: boolean;
+  paid?: boolean; // defaults to true for backwards compatibility
   kind?: TransactionKind; // defaults to 'expense' for backwards compatibility
   recurringRuleId?: string;
   createdAt: string;

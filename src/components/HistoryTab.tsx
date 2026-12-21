@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
+  CheckCircle2,
   Pencil,
   Repeat,
   Search,
@@ -32,6 +33,7 @@ interface HistoryTabProps {
   categories: Category[];
   expenses: Expense[];
   onEditExpense: (expense: Expense) => void;
+  onTogglePaid: (id: string) => void;
   onDeleteExpense: (id: string) => void;
   onOpenSettings: () => void;
 }
@@ -43,6 +45,7 @@ export function HistoryTab({
   categories,
   expenses,
   onEditExpense,
+  onTogglePaid,
   onDeleteExpense,
   onOpenSettings,
 }: HistoryTabProps) {
@@ -50,6 +53,7 @@ export function HistoryTab({
   const [query, setQuery] = useState('');
   const [kindFilter, setKindFilter] = useState<'all' | TransactionKind>('all');
   const [catFilter, setCatFilter] = useState<string>('all');
+  const [onlyUnpaid, setOnlyUnpaid] = useState(false);
   const [onlyAvoidable, setOnlyAvoidable] = useState(false);
   const [onlyRecurring, setOnlyRecurring] = useState(false);
 
@@ -66,6 +70,7 @@ export function HistoryTab({
         const k = getEntryKind(e);
         if (kindFilter !== 'all' && k !== kindFilter) return false;
         if (catFilter !== 'all' && e.categoryId !== catFilter) return false;
+        if (onlyUnpaid && (k !== 'expense' || e.paid !== false)) return false;
         if (onlyAvoidable && !e.avoidable) return false;
         if (onlyRecurring && !e.recurringRuleId) return false;
         if (q) {
@@ -77,7 +82,7 @@ export function HistoryTab({
         return true;
       })
       .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
-  }, [expenses, query, kindFilter, catFilter, onlyAvoidable, onlyRecurring, catMap, locale]);
+  }, [expenses, query, kindFilter, catFilter, onlyUnpaid, onlyAvoidable, onlyRecurring, catMap, locale]);
 
   const totalFiltered = useMemo(() => {
     if (kindFilter === 'all') {
@@ -208,6 +213,22 @@ export function HistoryTab({
             </button>
           );
         })}
+        <button
+          type="button"
+          id="history-only-unpaid"
+          onClick={() => setOnlyUnpaid((v) => !v)}
+          className="shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-[12px] font-medium border transition-colors cursor-pointer"
+          style={{
+            backgroundColor: onlyUnpaid
+              ? 'var(--alert-soft)'
+              : 'var(--surface)',
+            borderColor: onlyUnpaid ? 'var(--alert)' : 'var(--outline)',
+            color: onlyUnpaid ? 'var(--alert)' : 'var(--text-secondary)',
+          }}
+        >
+          <CheckCircle2 size={12} />
+          {t.onlyUnpaid}
+        </button>
         <button
           type="button"
           onClick={() => setOnlyAvoidable((v) => !v)}
@@ -389,8 +410,30 @@ export function HistoryTab({
                                   />
                                 )}
                               </div>
-                              <div className="text-[12px] text-[var(--text-secondary)] truncate">
-                                {cat ? getCategoryName(cat, locale) : ''}
+                              <div className="flex items-center gap-1.5 mt-0.5">
+                                <span className="text-[12px] text-[var(--text-secondary)] truncate">
+                                  {cat ? getCategoryName(cat, locale) : ''}
+                                </span>
+                                {kind === 'expense' && (
+                                  <button
+                                    type="button"
+                                    id={`history-paid-toggle-${entry.id}`}
+                                    onClick={() => onTogglePaid(entry.id)}
+                                    className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold shrink-0 cursor-pointer transition-colors"
+                                    style={{
+                                      backgroundColor:
+                                        entry.paid === false
+                                          ? 'var(--alert-soft)'
+                                          : 'var(--primary-soft)',
+                                      color:
+                                        entry.paid === false
+                                          ? 'var(--alert)'
+                                          : 'var(--primary)',
+                                    }}
+                                  >
+                                    {entry.paid === false ? t.unpaidTag : t.paidTag}
+                                  </button>
+                                )}
                               </div>
                             </div>
                           </div>
