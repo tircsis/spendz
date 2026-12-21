@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import {
   Calendar,
   Camera,
   CheckCircle2,
   FileText,
+  Image as ImageIcon,
   Loader2,
   Repeat,
   ScanLine,
@@ -13,6 +15,12 @@ import {
   Zap,
 } from 'lucide-react';
 import { SPECIFIC_EXPENSE_PRESETS } from '../data/defaults';
+
+interface ReceiptCameraPlugin {
+  capturePhoto(opts: { source: 'camera' | 'gallery' }): Promise<{ dataUrl: string }>;
+}
+
+const ReceiptCamera = registerPlugin<ReceiptCameraPlugin>('ReceiptCamera');
 import { getCategoryName, STRINGS, toDateStr } from '../lib/i18n';
 import { parseReceiptText, SAMPLE_RECEIPTS } from '../lib/receiptParser';
 import type {
@@ -144,11 +152,9 @@ export function QuickEntrySheet({
     }
   };
 
-  const handleScanFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
+  const isNative = Capacitor.isNativePlatform();
 
+  const runOcrOnSource = async (source: File | string) => {
     setScanning(true);
     setScanProgress(0);
     setScanFeedback(null);
@@ -162,7 +168,7 @@ export function QuickEntrySheet({
           }
         },
       });
-      const result = await worker.recognize(file);
+      const result = await worker.recognize(source);
       await worker.terminate();
       applyParsedReceipt(result.data.text || '');
     } catch {
@@ -171,6 +177,27 @@ export function QuickEntrySheet({
       setScanning(false);
       setScanProgress(0);
     }
+  };
+
+  const handleNativeScan = async (source: 'camera' | 'gallery') => {
+    setScanFeedback(null);
+    try {
+      const photo = await ReceiptCamera.capturePhoto({ source });
+      if (photo.dataUrl) {
+        await runOcrOnSource(photo.dataUrl);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (/cancel/i.test(msg)) return;
+      setScanFeedback({ type: 'error', message: t.scanError });
+    }
+  };
+
+  const handleScanFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    await runOcrOnSource(file);
   };
 
   const handleSelectKind = (nextKind: TransactionKind) => {
@@ -367,39 +394,71 @@ export function QuickEntrySheet({
                   borderColor: 'var(--outline)',
                 }}
               >
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/*"
-                  capture="environment"
-                  onChange={handleScanFile}
-                  className="hidden"
-                />
-                <button
-                  type="button"
-                  id="sheet-scan-upload"
-                  disabled={scanning}
-                  onClick={() => fileInputRef.current?.click()}
-                  className="w-full py-2.5 px-3 rounded-xl font-semibold text-[13px] flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-70"
-                  style={{
-                    backgroundColor: 'var(--primary)',
-                    color: 'var(--on-primary)',
-                  }}
-                >
-                  {scanning ? (
-                    <>
-                      <Loader2 size={16} className="animate-spin" />
-                      <span>
-                        {t.scanReading} {scanProgress > 0 ? `${scanProgress}%` : ''}
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      <Camera size={16} />
-                      <span>{t.scanTakePhoto}</span>
-                    </>
+                {!isNative && (
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/*"
+                    capture="environment"
+                    onChange={handleScanFile}
+                    className="hidden"
+                  />
+                )}
+                <div className={isNative ? 'grid grid-cols-2 gap-1.5' : ''}>
+                  <button
+                    type="button"
+                    id="sheet-scan-upload"
+                    disabled={scanning}
+                    onClick={() =>
+                      isNative
+                        ? handleNativeScan('camera')
+                        : fileInputRef.current?.click()
+                    }
+                    className="w-full py-2.5 px-3 rounded-xl font-semibold text-[13px] flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-70"
+                    style={{
+                      backgroundColor: 'var(--primary)',
+                      color: 'var(--on-primary)',
+                    }}
+                  >
+                    {scanning ? (
+                      <>
+                        <Loader2 size={16} className="animate-spin" />
+                        <span>
+                          {t.scanReading} {scanProgress > 0 ? `${scanProgress}%` : ''}
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <Camera size={16} />
+                        <span>
+                          {isNative
+                            ? locale === 'pt-BR'
+                              ? 'Tirar foto'
+                              : 'Take photo'
+                            : t.scanTakePhoto}
+                        </span>
+                      </>
+                    )}
+                  </button>
+
+                  {isNative && (
+                    <button
+                      type="button"
+                      id="sheet-scan-gallery"
+                      disabled={scanning}
+                      onClick={() => handleNativeScan('gallery')}
+                      className="w-full py-2.5 px-3 rounded-xl font-semibold text-[13px] border flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-70"
+                      style={{
+                        backgroundColor: 'var(--surface)',
+                        borderColor: 'var(--outline)',
+                        color: 'var(--text)',
+                      }}
+                    >
+                      <ImageIcon size={16} />
+                      <span>{locale === 'pt-BR' ? 'Galeria' : 'Gallery'}</span>
+                    </button>
                   )}
-                </button>
+                </div>
                 <div className="grid grid-cols-2 gap-1.5">
                   <button
                     type="button"
