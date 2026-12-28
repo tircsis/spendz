@@ -1,4 +1,4 @@
-package com.spendz.app;
+package com.tircsis.spendz;
 
 import android.Manifest;
 import android.app.AlarmManager;

@@ -17,7 +17,7 @@ Guia completo com **todos os textos, metadados, respostas de Data Safety, polít
 
 | Campo | Valor sugerido |
 | :--- | :--- |
-| **Nome do Pacote (`applicationId`)** | `com.spendz.app` |
+| **Nome do Pacote (`applicationId`)** | `com.tircsis.spendz` |
 | **Versão inicial** | `1.0.0` (`versionCode: 2`) |
 | **Tipo** | App |
 | **Gratuito ou Pago** | Gratuito |
@@ -158,7 +158,7 @@ O app já está pronto em:
 - [public/app-ads.txt](file:///home/antigravity/econiq/public/app-ads.txt) (modelo para validação do domínio)
 
 **Passo a passo para ativar anúncios reais:**
-1. Crie uma conta em [admob.google.com](https://admob.google.com) e cadastre o app **SpendZ** (`com.spendz.app`).
+1. Crie uma conta em [admob.google.com](https://admob.google.com) e cadastre o app **SpendZ** (`com.tircsis.spendz`).
 2. Copie o **App ID** (`ca-app-pub-XXXX~YYYY`) e substitua no `AndroidManifest.xml` (`com.google.android.gms.ads.APPLICATION_ID`).
 3. Crie um arquivo `.env` na raiz com:
    ```env

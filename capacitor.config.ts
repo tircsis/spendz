@@ -1,7 +1,7 @@
 import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
-  appId: 'com.spendz.app',
+  appId: 'com.tircsis.spendz',
   appName: 'SpendZ',
   webDir: 'dist',
   android: {

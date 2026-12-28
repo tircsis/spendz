@@ -1,4 +1,4 @@
-package com.spendz.app;
+package com.tircsis.spendz;
 
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;

@@ -1,4 +1,4 @@
-package com.spendz.app;
+package com.tircsis.spendz;
 
 import android.os.Bundle;
 import com.getcapacitor.BridgeActivity;
