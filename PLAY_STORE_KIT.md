@@ -25,8 +25,8 @@ Guia completo com **todos os textos, metadados, respostas de Data Safety, polít
 | **Categoria** | Finanças (`Finance`) |
 | **Tags sugeridas** | Controle financeiro, Orçamento, Despesas, Economia, Pessoal e Empresarial |
 | **Classificação indicativa** | Livre (para todos os públicos) |
-| **E-mail de suporte** | `SEU_EMAIL_DE_SUPORTE@dominio.com` *(substitua antes de publicar)* |
-| **Site / URL da Política** | `https://SEU_DOMINIO/privacy.html` *(pode usar GitHub Pages grátis!)* |
+| **E-mail de suporte** | `routegenpro@gmail.com` *(substitua antes de publicar)* |
+| **Site / URL da Política** | `https://tircsis.github.io/spendz/privacy.html` *(pode usar GitHub Pages grátis!)* |
 
 ---
 
@@ -177,7 +177,7 @@ O app já está pronto em:
    - Arquivo: `android/spendz-upload.keystore`
    - Propriedades: `android/keystore.properties`
    - *(Nunca commite esses dois arquivos! Se perder o keystore, precisará solicitar redefinição de chave de upload no Google Play Support.)*
-2. **Hospede a Política de Privacidade:** publique `public/privacy.html` (ex.: GitHub Pages grátis em `https://tircsis.github.io/econiq/privacy.html`) e atualize o e-mail `support@spendz.app` para seu e-mail real de suporte.
+2. **Política de Privacidade (já publicada!):** `https://tircsis.github.io/spendz/privacy.html` (e-mail de suporte: `routegenpro@gmail.com`).
 3. **Crie o app na Play Console:** nome `SpendZ: Controle de Gastos`, idioma padrão `Português (Brasil)` ou `English (US)`, adicione as traduções da tabela acima.
 4. **Faça upload de `releases/spendz-release.aab`** na faixa **Teste fechado (Closed Testing)** — contas pessoais novas na Play Store precisam de **12 testadores ativos por 14 dias** antes de liberar produção.
 5. **Envie os gráficos:** `play-store/icon-512x512.png`, `play-store/feature-graphic-1024x500.png` e pelo menos 2 screenshots do app no celular (modo claro/escuro).

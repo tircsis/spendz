@@ -1,0 +1,4 @@
+# SpendZ app-ads.txt template
+# Replace pub-0000000000000000 with your real Google AdMob Publisher ID
+# and host this file at https://YOUR_DOMAIN/app-ads.txt
+google.com, pub-0000000000000000, DIRECT, f08c47fec0942fa0
