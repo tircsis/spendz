@@ -5,7 +5,7 @@ import {
   DEFAULT_RECURRING_RULES,
   DEFAULT_SETTINGS,
 } from '../data/defaults';
-import { detectInitialLocale, getMonthKey } from '../lib/i18n';
+import { detectInitialLocale, getMonthKey, isRtlLocale, STRINGS } from '../lib/i18n';
 import { cancelBillReminder, scheduleBillReminder } from '../lib/notifications';
 import { materializeRecurringForMonth } from '../lib/recurringEngine';
 import type {
@@ -133,14 +133,12 @@ export function useFinanceStore() {
   const activeProfile =
     registry.profiles.find((p) => p.id === registry.activeProfileId) ?? null;
 
-  // Sync theme & title to document root
+  // Sync theme, language, RTL direction & title to document root
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', state.settings.theme);
     document.documentElement.lang = state.settings.locale;
-    document.title =
-      state.settings.locale === 'pt-BR'
-        ? 'Econiq: Gestão de Gastos'
-        : 'Econiq: Expense Tracker';
+    document.documentElement.dir = isRtlLocale(state.settings.locale) ? 'rtl' : 'ltr';
+    document.title = STRINGS[state.settings.locale].appTitle;
   }, [state.settings.theme, state.settings.locale]);
 
   // Persist profiles registry

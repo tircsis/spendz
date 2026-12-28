@@ -1,7 +1,7 @@
 {
-  "name": "Econiq: Gestão de Gastos",
-  "short_name": "Econiq",
-  "description": "Registre gastos, veja gráficos claros e descubra onde economizar todo mês.",
+  "name": "SpendZ: Expense Tracker",
+  "short_name": "SpendZ",
+  "description": "Track expenses, income, investments, and bills due in 9 languages. See where it goes. Spot where to save.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#0D1210",

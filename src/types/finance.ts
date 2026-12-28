@@ -1,5 +1,14 @@
-export type Locale = 'pt-BR' | 'en-US';
-export type Currency = 'BRL' | 'USD';
+export type Locale =
+  | 'pt-BR'
+  | 'en-US'
+  | 'es-ES'
+  | 'fr-FR'
+  | 'ja-JP'
+  | 'de-DE'
+  | 'hi-IN'
+  | 'ar-SA'
+  | 'ru-RU';
+export type Currency = string; // ISO 4217 currency code (e.g., BRL, USD, EUR, MXN, JPY, AED, etc.)
 export type Theme = 'light' | 'dark';
 export type CategoryType = 'essential' | 'flexible';
 export type TransactionKind = 'expense' | 'income' | 'investment';

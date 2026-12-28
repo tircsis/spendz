@@ -1,4 +1,4 @@
-package com.econiq.app;
+package com.spendz.app;
 
 import android.app.NotificationChannel;
 import android.app.NotificationManager;

@@ -1,4 +1,4 @@
-package com.econiq.app;
+package com.spendz.app;
 
 import android.os.Bundle;
 import com.getcapacitor.BridgeActivity;
@@ -8,6 +8,7 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(ReceiptCameraPlugin.class);
         registerPlugin(BillReminderPlugin.class);
+        registerPlugin(SpendZAdsPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }

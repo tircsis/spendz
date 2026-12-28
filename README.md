@@ -1,36 +1,37 @@
-# Econiq: Gestão de Gastos / Expense Tracker
+# SpendZ: Expense Tracker / Controle de Gastos
 
-> *Veja para onde vai. Decida onde sobra.* / *See where it goes. Spot where to save.*
+> *See where it goes. Spot where to save.* / *Veja para onde vai. Decida onde sobra.*
 
-Aplicativo mobile-first (Web App / PWA + Android via Capacitor) de controle financeiro pessoal e empresarial, bilíngue (**PT-BR / EN**), com foco em lançamento rápido, clareza analítica e economia prática.
+Aplicativo mobile-first (**Web App / PWA + Android via Capacitor**) de controle financeiro **pessoal e empresarial**, global em **9 idiomas** e **52 moedas locais**, preparado para **Google AdMob** e publicação na **Google Play Store (`.aab`)**.
 
 ## Principais Recursos
 
-- **Múltiplos Perfis (Pessoal e Empresarial):** crie e alterne entre vários perfis (cada um com seu nome, tipo, moeda, teto mensal e histórico 100% isolado no dispositivo).
-- **Fluxo Financeiro Completo:** controle **Receitas**, **Despesas**, **Investimentos (aplicações)** e veja o **Saldo do mês** (`Receitas − Despesas − Investimentos`) e a **Taxa investida (%)**.
-- **Lançamento Rápido (`+`):** valor focado com `tabular-nums`, grade fixa `2×4` de categorias, atalhos de **contas específicas** (*Luz, Água, Internet, Consórcio, Mensalidade, Aluguel, Condomínio, Celular*), sugestões de notas recentes, tag *Evitável* e regra **Repetir todo mês**.
-- **Scanner de Cupom, Conta e Nota Fiscal:** OCR local no navegador (`tesseract.js`) + extrator inteligente de valor total, data, categoria e descrição (incluindo exemplos de teste rápido para *Cupom Mercado* e *Conta de luz*).
-- **4 Gráficos Estratégicos Interativos:**
-  1. **Rosca (Donut)** com maior despesa destacada em coral e filtro ao toque.
-  2. **Barras Horizontais Comparativas** (mês atual vs. média dos últimos 3 meses).
-  3. **Curva de Ritmo Diário (Burn Rate)** com projeção de fechamento frente ao teto.
-  4. **Efeito Formiga** (frequência × impacto mensal e anual).
-- **Radar de Economia (*Onde Economizar*):** 4 regras determinísticas locais sem custo de IA paga (desvio de média, efeito formiga, concentração e projeção de estouro de teto).
-- **Modo Claro e Escuro + Backup Local:** exportação **CSV**, backup/restauração **JSON** e alternância instantânea entre **PT-BR (`R$`)** e **EN (`$`)**.
+- **9 Idiomas Completos (com RTL para Árabe):** Português (`pt-BR`), English (`en-US`), Español (`es-ES`), Français (`fr-FR`), Deutsch (`de-DE`), 日本語 (`ja-JP`), हिन्दी (`hi-IN`), العربية (`ar-SA`, RTL) e Русский (`ru-RU`).
+- **52 Moedas Locais por Nação:** detecção automática por país/região (ex.: `BRL`, `USD`, `EUR`, `GBP`, `MXN`, `ARS`, `COP`, `CLP`, `PEN`, `CAD`, `AUD`, `CHF`, `AOA`, `MZN`, `CVE`, `JPY`, `INR`, `SAR`, `AED`, `EGP`, `QAR`, `KWD`, `MAD`, `RUB`, `KZT`, `BYN`, `UAH`, `XOF`, `XAF`, `ZAR`, `NGN`, `CNY`, `KRW`, etc.).
+- **Múltiplos Perfis (Pessoal e Empresarial):** perfis isolados localmente por dispositivo.
+- **Fluxo Completo + Saldo Real:** **Receitas**, **Despesas**, **Investimentos**, **Saldo do mês** e **Taxa investida (%)**.
+- **Lançamento Rápido (`+`):** atalhos para contas específicas (*Luz, Água, Internet, Consórcio, Mensalidade, Aluguel, Condomínio, Celular*), recorrência mensal e status **Pago / Não pago**.
+- **Push Notifications de Vencimento:** plugin nativo Android (`BillReminderPlugin`) agendando alerta para as 09h na data marcada.
+- **4 Gráficos Interativos + Radar de Economia:** Rosca (Donut), Barras Comparativas (mês vs. média 3m), Burn Rate diário e Efeito Formiga.
+- **Extrato por Mês e Ordenação:** filtro mensal ou *Todos os meses*, ordenação por **Data** ou **Valor** (crescente/decrescente), com **Receitas** sempre no topo por padrão.
+- **Scanner de Cupom / Conta (Beta):** plugin nativo Android (`ReceiptCameraPlugin`) para câmera/galeria + OCR local (`tesseract.js`).
+- **Pronto para Google AdMob:** `src/lib/ads.ts`, `AdBannerSlot.tsx`, `SpendZAdsPlugin.java`, `public/app-ads.txt`, `public/privacy.html` e guia completo em [PLAY_STORE_KIT.md](PLAY_STORE_KIT.md).
 
-## Desenvolvimento Web
+## Desenvolvimento e Builds
 
 ```bash
 npm install
-npm run dev
+npm run dev          # Web / PWA dev server
+npm run build        # Build de produção web
+npx cap sync android # Sincronizar assets com o Android
 ```
 
-## Build de Produção & Android (Capacitor)
+### Gerar APK (testes) e AAB assinado (Google Play)
 
 ```bash
-npm run build
-npx cap sync android
-cd android && ./gradlew assembleDebug
+cd android
+./gradlew assembleDebug    # Gera app-debug.apk
+./gradlew bundleRelease    # Gera app-release.aab assinado (requer keystore.properties)
 ```
 
-O APK de debug é gerado em `android/app/build/outputs/apk/debug/app-debug.apk`.
+Consulte [PLAY_STORE_KIT.md](PLAY_STORE_KIT.md) para todos os textos da Google Play Store nos 9 idiomas, respostas de Segurança dos Dados, configuração do AdMob e checklist de publicação.

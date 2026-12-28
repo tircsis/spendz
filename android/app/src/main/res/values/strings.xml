@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">Econiq</string>
-    <string name="title_activity_main">Econiq</string>
-    <string name="package_name">com.econiq.app</string>
-    <string name="custom_url_scheme">com.econiq.app</string>
+    <string name="app_name">SpendZ</string>
+    <string name="title_activity_main">SpendZ</string>
+    <string name="package_name">com.spendz.app</string>
+    <string name="custom_url_scheme">com.spendz.app</string>
 </resources>

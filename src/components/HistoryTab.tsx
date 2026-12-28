@@ -591,9 +591,7 @@ export function HistoryTab({
         <span className="tabular-nums">
           {kindFilter === 'all'
             ? viewAllMonths
-              ? locale === 'pt-BR'
-                ? 'Saldo filtrado'
-                : 'Filtered balance'
+              ? t.filteredBalanceLabel
               : t.balanceLabel
             : t.totalFiltered}
           :{' '}

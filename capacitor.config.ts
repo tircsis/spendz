@@ -1,8 +1,8 @@
 import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
-  appId: 'com.econiq.app',
-  appName: 'Econiq',
+  appId: 'com.spendz.app',
+  appName: 'SpendZ',
   webDir: 'dist',
   android: {
     allowMixedContent: false,

@@ -34,10 +34,9 @@ export async function scheduleBillReminder(
   const t = STRINGS[locale];
   const label = expense.note.trim() || t.kindExpense;
   const title = t.reminderNotifTitle;
-  const body =
-    locale === 'pt-BR'
-      ? `${label} (${formatCurrency(expense.amount, locale, currency)}) está marcado como não pago.`
-      : `${label} (${formatCurrency(expense.amount, locale, currency)}) is marked unpaid.`;
+  const body = t.reminderNotifBody
+    .replace('{label}', label)
+    .replace('{amt}', formatCurrency(expense.amount, locale, currency));
 
   const [y, m, d] = expense.date.split('-').map(Number);
   if (!y || !m || !d) return;

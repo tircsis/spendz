@@ -21,7 +21,14 @@ interface ReceiptCameraPlugin {
 }
 
 const ReceiptCamera = registerPlugin<ReceiptCameraPlugin>('ReceiptCamera');
-import { getCategoryName, STRINGS, toDateStr } from '../lib/i18n';
+import {
+  getCategoryName,
+  getCurrencySymbol,
+  getOcrLang,
+  getPresetLabel,
+  STRINGS,
+  toDateStr,
+} from '../lib/i18n';
 import { parseReceiptText, SAMPLE_RECEIPTS } from '../lib/receiptParser';
 import type {
   Category,
@@ -123,7 +130,7 @@ export function QuickEntrySheet({
 
   if (!open) return null;
 
-  const symbol = currency === 'BRL' ? 'R$' : '$';
+  const symbol = getCurrencySymbol(currency);
   const kindCategories = categories.filter((c) => (c.kind ?? 'expense') === kind);
   const visibleCats = kindCategories.slice(0, kind === 'expense' ? 8 : 4);
   const noteSuggestions = getRecentNotes(categoryId);
@@ -163,7 +170,7 @@ export function QuickEntrySheet({
     setScanFeedback(null);
     try {
       const { createWorker } = await import('tesseract.js');
-      const lang = locale === 'pt-BR' ? 'por' : 'eng';
+      const lang = getOcrLang(locale);
       const worker = await createWorker(lang, 1, {
         logger: (m) => {
           if (m.status === 'recognizing text' && typeof m.progress === 'number') {
@@ -444,11 +451,7 @@ export function QuickEntrySheet({
                       <>
                         <Camera size={16} />
                         <span>
-                          {isNative
-                            ? locale === 'pt-BR'
-                              ? 'Tirar foto'
-                              : 'Take photo'
-                            : t.scanTakePhoto}
+                          {isNative ? t.scanTakePhotoNative : t.scanTakePhoto}
                         </span>
                       </>
                     )}
@@ -468,7 +471,7 @@ export function QuickEntrySheet({
                       }}
                     >
                       <ImageIcon size={16} />
-                      <span>{locale === 'pt-BR' ? 'Galeria' : 'Gallery'}</span>
+                      <span>{t.scanGallery}</span>
                     </button>
                   )}
                 </div>
@@ -621,7 +624,7 @@ export function QuickEntrySheet({
             </div>
             <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
               {SPECIFIC_EXPENSE_PRESETS.map((preset) => {
-                const label = locale === 'pt-BR' ? preset.labelPt : preset.labelEn;
+                const label = getPresetLabel(preset, locale);
                 const active = note.trim().toLowerCase() === label.toLowerCase();
                 return (
                   <button

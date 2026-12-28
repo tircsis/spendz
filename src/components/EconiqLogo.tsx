@@ -4,7 +4,8 @@ interface EconiqLogoProps {
 }
 
 /**
- * Concept A: "Fatia do E" (Donut ring forming an open C/Q with a detached coral slice).
+ * SpendZ geometric mark: open emerald donut ring with a detached coral slice
+ * highlighting top expense insight.
  */
 export function EconiqLogo({ size = 40, className = '' }: EconiqLogoProps) {
   return (
@@ -14,7 +15,7 @@ export function EconiqLogo({ size = 40, className = '' }: EconiqLogoProps) {
       viewBox="0 0 128 128"
       fill="none"
       className={className}
-      aria-label="Econiq logo"
+      aria-label="SpendZ logo"
     >
       <rect width="128" height="128" rx="30" fill="#0C2920" />
       <path

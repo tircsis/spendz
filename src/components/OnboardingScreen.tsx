@@ -1,6 +1,12 @@
 import { useState } from 'react';
-import { ArrowRight, Building2, Sparkles, User, X } from 'lucide-react';
-import { STRINGS } from '../lib/i18n';
+import { ArrowRight, Building2, Globe, Sparkles, User, X } from 'lucide-react';
+import {
+  getCurrencySymbol,
+  getDefaultLimitForCurrency,
+  STRINGS,
+  SUPPORTED_CURRENCIES,
+  SUPPORTED_LOCALES,
+} from '../lib/i18n';
 import type { Currency, Locale, ProfileType } from '../types/finance';
 import { EconiqLogo } from './EconiqLogo';
 
@@ -30,18 +36,24 @@ export function OnboardingScreen({
   const [locale, setLocale] = useState<Locale>(initialLocale);
   const [currency, setCurrency] = useState<Currency>(initialCurrency);
   const [limitInput, setLimitInput] = useState<string>(
-    initialCurrency === 'BRL' ? '4500' : '2500'
+    String(getDefaultLimitForCurrency(initialCurrency))
   );
 
   const t = STRINGS[locale];
-  const symbol = currency === 'BRL' ? 'R$' : '$';
+  const symbol = getCurrencySymbol(currency);
 
-  const handleSelectPair = (nextLocale: Locale, nextCurrency: Currency) => {
+  const handleChangeLocale = (nextLocale: Locale) => {
     setLocale(nextLocale);
-    setCurrency(nextCurrency);
-    if (!limitInput || limitInput === '4500' || limitInput === '2500') {
-      setLimitInput(nextCurrency === 'BRL' ? '4500' : '2500');
+    const meta = SUPPORTED_LOCALES.find((l) => l.code === nextLocale);
+    if (meta) {
+      setCurrency(meta.defaultCurrency);
+      setLimitInput(String(getDefaultLimitForCurrency(meta.defaultCurrency)));
     }
+  };
+
+  const handleChangeCurrency = (nextCurrency: Currency) => {
+    setCurrency(nextCurrency);
+    setLimitInput(String(getDefaultLimitForCurrency(nextCurrency)));
   };
 
   const parsedLimit = Math.max(0, Number(limitInput.replace(',', '.')) || 0);
@@ -98,7 +110,7 @@ export function OnboardingScreen({
           )}
         </div>
 
-        {/* Step 1: Profile Type (Pessoal | Empresarial) */}
+        {/* Step 1: Profile Type (Personal | Business) */}
         <div className="space-y-2">
           <label className="text-[12px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
             {t.profileTypeLabel}
@@ -108,7 +120,7 @@ export function OnboardingScreen({
               type="button"
               id="onboard-type-personal"
               onClick={() => setProfileType('personal')}
-              className="p-3.5 rounded-2xl border flex items-center gap-3 text-left transition-all cursor-pointer"
+              className="p-3.5 rounded-2xl border flex items-center gap-3 text-start transition-all cursor-pointer"
               style={{
                 backgroundColor:
                   profileType === 'personal'
@@ -135,7 +147,7 @@ export function OnboardingScreen({
               >
                 <User size={18} />
               </div>
-              <span className="text-[14px] font-semibold text-[var(--text)]">
+              <span className="text-[14px] font-semibold text-[var(--text)] truncate">
                 {t.profilePersonal}
               </span>
             </button>
@@ -143,7 +155,7 @@ export function OnboardingScreen({
               type="button"
               id="onboard-type-business"
               onClick={() => setProfileType('business')}
-              className="p-3.5 rounded-2xl border flex items-center gap-3 text-left transition-all cursor-pointer"
+              className="p-3.5 rounded-2xl border flex items-center gap-3 text-start transition-all cursor-pointer"
               style={{
                 backgroundColor:
                   profileType === 'business'
@@ -170,7 +182,7 @@ export function OnboardingScreen({
               >
                 <Building2 size={18} />
               </div>
-              <span className="text-[14px] font-semibold text-[var(--text)]">
+              <span className="text-[14px] font-semibold text-[var(--text)] truncate">
                 {t.profileBusiness}
               </span>
             </button>
@@ -212,50 +224,59 @@ export function OnboardingScreen({
           )}
         </div>
 
-        {/* Language & Currency Selector */}
-        <div className="space-y-2">
-          <label className="text-[12px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-            {t.langCurrency}
-          </label>
-          <div className="grid grid-cols-2 gap-3">
-            <button
-              type="button"
-              id="onboard-lang-pt"
-              onClick={() => handleSelectPair('pt-BR', 'BRL')}
-              className="p-3 rounded-2xl border text-left transition-all cursor-pointer"
+        {/* Language (9 languages) & Currency (8 currencies) */}
+        <div className="grid grid-cols-2 gap-3">
+          <div className="space-y-1.5">
+            <label
+              htmlFor="onboard-lang-select"
+              className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]"
+            >
+              <Globe size={12} />
+              <span>{t.languageLabel}</span>
+            </label>
+            <select
+              id="onboard-lang-select"
+              value={locale}
+              onChange={(e) => handleChangeLocale(e.target.value as Locale)}
+              className="w-full px-3 py-2.5 rounded-xl border text-[13.5px] font-semibold outline-none focus:border-[var(--primary)] cursor-pointer"
               style={{
-                backgroundColor:
-                  locale === 'pt-BR' ? 'var(--primary-soft)' : 'var(--surface)',
-                borderColor:
-                  locale === 'pt-BR' ? 'var(--primary)' : 'var(--outline)',
+                backgroundColor: 'var(--surface)',
+                borderColor: 'var(--outline)',
+                color: 'var(--text)',
               }}
             >
-              <div className="text-[13px] font-semibold text-[var(--text)]">
-                Português
-              </div>
-              <div className="text-[11px] text-[var(--text-secondary)] tabular-nums">
-                PT-BR • R$
-              </div>
-            </button>
-            <button
-              type="button"
-              id="onboard-lang-en"
-              onClick={() => handleSelectPair('en-US', 'USD')}
-              className="p-3 rounded-2xl border text-left transition-all cursor-pointer"
+              {SUPPORTED_LOCALES.map((loc) => (
+                <option key={loc.code} value={loc.code}>
+                  {loc.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="space-y-1.5">
+            <label
+              htmlFor="onboard-currency-select"
+              className="block text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]"
+            >
+              {t.currencyLabel}
+            </label>
+            <select
+              id="onboard-currency-select"
+              value={currency}
+              onChange={(e) => handleChangeCurrency(e.target.value as Currency)}
+              className="w-full px-3 py-2.5 rounded-xl border text-[13.5px] font-semibold outline-none focus:border-[var(--primary)] cursor-pointer tabular-nums"
               style={{
-                backgroundColor:
-                  locale === 'en-US' ? 'var(--primary-soft)' : 'var(--surface)',
-                borderColor:
-                  locale === 'en-US' ? 'var(--primary)' : 'var(--outline)',
+                backgroundColor: 'var(--surface)',
+                borderColor: 'var(--outline)',
+                color: 'var(--text)',
               }}
             >
-              <div className="text-[13px] font-semibold text-[var(--text)]">
-                English
-              </div>
-              <div className="text-[11px] text-[var(--text-secondary)] tabular-nums">
-                EN • $
-              </div>
-            </button>
+              {SUPPORTED_CURRENCIES.map((cur) => (
+                <option key={cur.code} value={cur.code}>
+                  {cur.label}
+                </option>
+              ))}
+            </select>
           </div>
         </div>
 

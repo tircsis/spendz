@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { AdBannerSlot } from './components/AdBannerSlot';
 import { AnalyticsTab } from './components/AnalyticsTab';
 import { BottomNav } from './components/BottomNav';
 import { HistoryTab } from './components/HistoryTab';
@@ -7,6 +8,7 @@ import { OverviewTab } from './components/OverviewTab';
 import { ProfileSwitcherModal } from './components/ProfileSwitcherModal';
 import { QuickEntrySheet } from './components/QuickEntrySheet';
 import { SettingsModal } from './components/SettingsModal';
+import { initAds, trackExpenseSavedForAd } from './lib/ads';
 import { useFinanceStore } from './store/useFinanceStore';
 import type { Expense, TabId } from './types/finance';
 
@@ -19,6 +21,10 @@ export function App() {
   const [profilesOpen, setProfilesOpen] = useState(false);
   const [creatingProfile, setCreatingProfile] = useState(false);
   const [inspectCatId, setInspectCatId] = useState<string | null>(null);
+
+  useEffect(() => {
+    void initAds();
+  }, []);
 
   if (!store.activeProfile || creatingProfile) {
     return (
@@ -57,6 +63,7 @@ export function App() {
       store.updateExpense(editId, data);
     } else {
       store.addExpense(data, repeatMonthly);
+      void trackExpenseSavedForAd();
     }
   };
 
@@ -128,6 +135,8 @@ export function App() {
           />
         )}
       </main>
+
+      <AdBannerSlot />
 
       <BottomNav
         activeTab={activeTab}

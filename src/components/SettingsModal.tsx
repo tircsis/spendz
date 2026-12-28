@@ -11,10 +11,19 @@ import {
   User,
   X,
 } from 'lucide-react';
-import { formatCurrency, getCategoryName, STRINGS } from '../lib/i18n';
+import {
+  formatCurrency,
+  getCategoryName,
+  getCurrencySymbol,
+  STRINGS,
+  SUPPORTED_CURRENCIES,
+  SUPPORTED_LOCALES,
+} from '../lib/i18n';
 import type {
   AppSettings,
   Category,
+  Currency,
+  Locale,
   Profile,
   RecurringRule,
 } from '../types/finance';
@@ -68,7 +77,7 @@ export function SettingsModal({
 
   if (!open) return null;
 
-  const symbol = settings.currency === 'BRL' ? 'R$' : '$';
+  const symbol = getCurrencySymbol(settings.currency);
   const catMap = new Map(categories.map((c) => [c.id, c]));
 
   const flash = (msg: string) => {
@@ -221,49 +230,73 @@ export function SettingsModal({
           </div>
         </section>
 
-        {/* Language, Currency & Theme */}
+        {/* Language (9) & Currency (8) */}
         <section className="grid grid-cols-2 gap-3">
-          <div className="flex flex-col justify-between gap-1.5">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-              {t.langCurrency}
-            </span>
-            <div className="grid grid-cols-2 gap-1.5">
-              <button
-                type="button"
-                id="settings-lang-pt"
-                onClick={() => onUpdateSettings({ locale: 'pt-BR', currency: 'BRL' })}
-                className="py-2 rounded-xl text-[12px] font-semibold border cursor-pointer"
-                style={{
-                  backgroundColor:
-                    settings.locale === 'pt-BR' ? 'var(--primary-soft)' : 'var(--bg)',
-                  borderColor:
-                    settings.locale === 'pt-BR' ? 'var(--primary)' : 'var(--outline)',
-                  color:
-                    settings.locale === 'pt-BR' ? 'var(--primary)' : 'var(--text-secondary)',
-                }}
-              >
-                PT / R$
-              </button>
-              <button
-                type="button"
-                id="settings-lang-en"
-                onClick={() => onUpdateSettings({ locale: 'en-US', currency: 'USD' })}
-                className="py-2 rounded-xl text-[12px] font-semibold border cursor-pointer"
-                style={{
-                  backgroundColor:
-                    settings.locale === 'en-US' ? 'var(--primary-soft)' : 'var(--bg)',
-                  borderColor:
-                    settings.locale === 'en-US' ? 'var(--primary)' : 'var(--outline)',
-                  color:
-                    settings.locale === 'en-US' ? 'var(--primary)' : 'var(--text-secondary)',
-                }}
-              >
-                EN / $
-              </button>
-            </div>
+          <div className="space-y-1.5">
+            <label
+              htmlFor="settings-lang-select"
+              className="block text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]"
+            >
+              {t.languageLabel}
+            </label>
+            <select
+              id="settings-lang-select"
+              value={settings.locale}
+              onChange={(e) => {
+                const next = e.target.value as Locale;
+                const meta = SUPPORTED_LOCALES.find((l) => l.code === next);
+                onUpdateSettings({
+                  locale: next,
+                  ...(meta ? { currency: meta.defaultCurrency } : {}),
+                });
+              }}
+              className="w-full px-3 py-2 rounded-xl border text-[13px] font-semibold outline-none focus:border-[var(--primary)] cursor-pointer"
+              style={{
+                backgroundColor: 'var(--bg)',
+                borderColor: 'var(--outline)',
+                color: 'var(--text)',
+              }}
+            >
+              {SUPPORTED_LOCALES.map((loc) => (
+                <option key={loc.code} value={loc.code}>
+                  {loc.label}
+                </option>
+              ))}
+            </select>
           </div>
 
-          <div className="flex flex-col justify-between gap-1.5">
+          <div className="space-y-1.5">
+            <label
+              htmlFor="settings-currency-select"
+              className="block text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]"
+            >
+              {t.currencyLabel}
+            </label>
+            <select
+              id="settings-currency-select"
+              value={settings.currency}
+              onChange={(e) =>
+                onUpdateSettings({ currency: e.target.value as Currency })
+              }
+              className="w-full px-3 py-2 rounded-xl border text-[13px] font-semibold outline-none focus:border-[var(--primary)] cursor-pointer tabular-nums"
+              style={{
+                backgroundColor: 'var(--bg)',
+                borderColor: 'var(--outline)',
+                color: 'var(--text)',
+              }}
+            >
+              {SUPPORTED_CURRENCIES.map((cur) => (
+                <option key={cur.code} value={cur.code}>
+                  {cur.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        </section>
+
+        {/* Theme */}
+        <section className="space-y-1.5">
+          <div className="flex flex-col gap-1.5">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
               {t.settingsTheme}
             </span>

@@ -4,13 +4,16 @@ dist/
 dist-ssr/
 *.local
 
-# Android build artifacts
+# Android build artifacts & signing secrets
 android/app/build/
 android/build/
 android/.gradle/
 android/capacitor-cordova-android-plugins/build/
 android/local.properties
-releases/
+android/keystore.properties
+android/*.keystore
+android/*.jks
+releases/*.aab
 
 # Logs & OS
 logs/

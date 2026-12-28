@@ -13,7 +13,7 @@ import type {
   TopExpenseSummary,
   TransactionKind,
 } from '../types/finance';
-import { formatCurrency, getCategoryName, getDaysInMonth, shiftMonth } from './i18n';
+import { formatCurrency, getCategoryName, getDaysInMonth, shiftMonth, STRINGS } from './i18n';
 
 export function getEntryKind(e: Expense): TransactionKind {
   return e.kind ?? 'expense';
@@ -301,9 +301,12 @@ export function computeSavingsAlerts(params: {
 }): SavingsAlert[] {
   const { allExpenses, categories, monthKey, monthlyLimit, locale, currency } = params;
   const refDate = params.referenceDate ?? new Date();
-  const isPt = locale === 'pt-BR';
+  const t = STRINGS[locale];
   const monthExpenses = filterOnlyExpensesByMonth(allExpenses, monthKey);
   if (monthExpenses.length === 0) return [];
+
+  const fmt = (tpl: string, vars: Record<string, string | number>) =>
+    tpl.replace(/\{(\w+)\}/g, (_, k) => String(vars[k] ?? ''));
 
   const totalMonth = monthExpenses.reduce((s, e) => s + e.amount, 0);
   const alerts: SavingsAlert[] = [];
@@ -315,15 +318,14 @@ export function computeSavingsAlerts(params: {
       const excess = row.current - row.avg3Months;
       if (excess >= 50) {
         const catName = getCategoryName(row.category, locale);
+        const amt = formatCurrency(excess, locale, currency);
         alerts.push({
           id: `dev-${row.category.id}`,
           kind: 'deviation',
           severity: 'alert',
           categoryId: row.category.id,
-          title: isPt ? `${catName} acima da média` : `${catName} above average`,
-          body: isPt
-            ? `Você já gastou ${formatCurrency(excess, locale, currency)} a mais em ${catName} comparado à sua média de 3 meses.`
-            : `You've spent ${formatCurrency(excess, locale, currency)} more on ${catName} compared to your 3-month average.`,
+          title: fmt(t.alertDevTitle, { cat: catName }),
+          body: fmt(t.alertDevBody, { cat: catName, amt }),
           potentialAnnualSaving: excess * 12,
         });
         break;
@@ -360,18 +362,13 @@ export function computeSavingsAlerts(params: {
       kind: 'ant_effect',
       severity: 'warn',
       categoryId: topNoteAnt.catId,
-      title: isPt ? `Efeito formiga: ${topNoteAnt.label}` : `Small leak: ${topNoteAnt.label}`,
-      body: isPt
-        ? `Seus ${topNoteAnt.count} gastos com ${topNoteAnt.label} somam ${formatCurrency(
-            topNoteAnt.total,
-            locale,
-            currency
-          )}. Reduzir pela metade economiza ${formatCurrency(saveYear, locale, currency)}/ano.`
-        : `Your ${topNoteAnt.count} ${topNoteAnt.label} purchases total ${formatCurrency(
-            topNoteAnt.total,
-            locale,
-            currency
-          )}. Cutting them in half saves ${formatCurrency(saveYear, locale, currency)}/yr.`,
+      title: fmt(t.alertAntTitle, { cat: topNoteAnt.label }),
+      body: fmt(t.alertAntBody, {
+        cat: topNoteAnt.label,
+        n: topNoteAnt.count,
+        amt: formatCurrency(topNoteAnt.total, locale, currency),
+        save: formatCurrency(saveYear, locale, currency),
+      }),
       potentialAnnualSaving: saveYear,
     });
   } else {
@@ -395,18 +392,13 @@ export function computeSavingsAlerts(params: {
         kind: 'ant_effect',
         severity: 'warn',
         categoryId: topCatAnt.cat.id,
-        title: isPt ? `Recorrência em ${catName}` : `Frequent ${catName}`,
-        body: isPt
-          ? `Seus ${topCatAnt.count} gastos em ${catName} somam ${formatCurrency(
-              topCatAnt.total,
-              locale,
-              currency
-            )}. Reduzir pela metade economiza ${formatCurrency(saveYear, locale, currency)}/ano.`
-          : `Your ${topCatAnt.count} ${catName} entries total ${formatCurrency(
-              topCatAnt.total,
-              locale,
-              currency
-            )}. Halving them saves ${formatCurrency(saveYear, locale, currency)}/yr.`,
+        title: fmt(t.alertAntTitle, { cat: catName }),
+        body: fmt(t.alertAntBody, {
+          cat: catName,
+          n: topCatAnt.count,
+          amt: formatCurrency(topCatAnt.total, locale, currency),
+          save: formatCurrency(saveYear, locale, currency),
+        }),
         potentialAnnualSaving: saveYear,
       });
     }
@@ -418,23 +410,18 @@ export function computeSavingsAlerts(params: {
     const share = (row.current / totalMonth) * 100;
     if (share > 25) {
       const catName = getCategoryName(row.category, locale);
+      const pct = Math.round(share);
       alerts.push({
         id: `conc-${row.category.id}`,
         kind: 'concentration',
         severity: 'warn',
         categoryId: row.category.id,
-        title: isPt ? `${catName} concentra ${Math.round(share)}%` : `${catName} is ${Math.round(share)}% of spend`,
-        body: isPt
-          ? `${catName} concentra ${Math.round(share)}% de tudo o que você gastou este mês (${formatCurrency(
-              row.current,
-              locale,
-              currency
-            )}).`
-          : `${catName} accounts for ${Math.round(share)}% of everything you spent this month (${formatCurrency(
-              row.current,
-              locale,
-              currency
-            )}).`,
+        title: fmt(t.alertConcTitle, { cat: catName, pct }),
+        body: fmt(t.alertConcBody, {
+          cat: catName,
+          pct,
+          amt: formatCurrency(row.current, locale, currency),
+        }),
       });
       break;
     }
@@ -454,10 +441,8 @@ export function computeSavingsAlerts(params: {
         id: 'overpace',
         kind: 'overpace',
         severity: 'alert',
-        title: isPt ? 'Ritmo acima do teto' : 'Pace exceeds limit',
-        body: isPt
-          ? `Nesse ritmo, você vai fechar o mês ${formatCurrency(over, locale, currency)} acima do seu limite.`
-          : `At this pace, you will finish the month ${formatCurrency(over, locale, currency)} above your limit.`,
+        title: t.alertOverTitle,
+        body: fmt(t.alertOverBody, { amt: formatCurrency(over, locale, currency) }),
       });
     }
   }

@@ -1,4 +1,4 @@
-package com.econiq.app;
+package com.spendz.app;
 
 import android.Manifest;
 import android.app.Activity;
