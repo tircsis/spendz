@@ -9,12 +9,22 @@ import { exportTextFile, type FileExportResult } from '../lib/fileBackup';
 import {
   detectInitialLocale,
   getCategoryName,
+  getDaysInMonth,
   getMonthKey,
   isRtlLocale,
+  setCurrencyPrivacyMask,
+  shiftMonth,
   STRINGS,
 } from '../lib/i18n';
-import { cancelBillReminder, scheduleBillReminder } from '../lib/notifications';
+import {
+  cancelBillReminder,
+  cancelDailyReminder,
+  scheduleBillReminder,
+  scheduleDailyReminder,
+} from '../lib/notifications';
 import { materializeRecurringForMonth } from '../lib/recurringEngine';
+import type { ImportedTransaction } from '../lib/statementImporter';
+import { getV11Strings } from '../lib/v11Strings';
 import type {
   AppSettings,
   Category,
@@ -22,6 +32,7 @@ import type {
   Profile,
   ProfileType,
   RecurringRule,
+  SavingsGoal,
 } from '../types/finance';
 
 const PROFILES_KEY = 'econiq_profiles_v1';
@@ -37,6 +48,7 @@ interface PersistedState {
   categories: Category[];
   expenses: Expense[];
   recurringRules: RecurringRule[];
+  goals: SavingsGoal[];
 }
 
 function profileDataKey(profileId: string): string {
@@ -70,6 +82,7 @@ function createFreshState(): PersistedState {
     categories: ALL_DEFAULT_CATEGORIES,
     expenses: [],
     recurringRules: [],
+    goals: [],
   };
 }
 
@@ -111,6 +124,7 @@ function loadProfileData(profileId: string | null): PersistedState {
           recurringRules: Array.isArray(parsed.recurringRules)
             ? parsed.recurringRules
             : [],
+          goals: Array.isArray(parsed.goals) ? parsed.goals : [],
         };
       }
     }
@@ -137,6 +151,9 @@ export function useFinanceStore() {
     getMonthKey(new Date())
   );
 
+  // Apply privacy mask synchronously during render so every formatCurrency reflects current toggle immediately
+  setCurrencyPrivacyMask(Boolean(state.settings.privacyMode));
+
   const activeProfile =
     registry.profiles.find((p) => p.id === registry.activeProfileId) ?? null;
 
@@ -147,6 +164,25 @@ export function useFinanceStore() {
     document.documentElement.dir = isRtlLocale(state.settings.locale) ? 'rtl' : 'ltr';
     document.title = STRINGS[state.settings.locale].appTitle;
   }, [state.settings.theme, state.settings.locale]);
+
+  // Sync daily local reminder alarm
+  useEffect(() => {
+    if (!activeProfile) return;
+    if (state.settings.dailyReminderEnabled) {
+      const [hStr, mStr] = (state.settings.dailyReminderTime || '20:00').split(':');
+      const hour = Math.max(0, Math.min(23, Number(hStr) || 20));
+      const minute = Math.max(0, Math.min(59, Number(mStr) || 0));
+      const v11 = getV11Strings(state.settings.locale);
+      void scheduleDailyReminder(hour, minute, v11.dailyNotifTitle, v11.dailyNotifBody);
+    } else {
+      void cancelDailyReminder();
+    }
+  }, [
+    activeProfile,
+    state.settings.dailyReminderEnabled,
+    state.settings.dailyReminderTime,
+    state.settings.locale,
+  ]);
 
   // Persist profiles registry
   useEffect(() => {
@@ -222,6 +258,7 @@ export function useFinanceStore() {
         categories: ALL_DEFAULT_CATEGORIES,
         expenses: opts.withDemoData ? buildSeedExpenses() : [],
         recurringRules: opts.withDemoData ? DEFAULT_RECURRING_RULES : [],
+        goals: [],
       };
       saveProfileData(id, newData);
       setRegistry((prev) => ({
@@ -276,15 +313,70 @@ export function useFinanceStore() {
   }, []);
 
   const addExpense = useCallback(
-    (input: Omit<Expense, 'id' | 'createdAt'>, repeatMonthly: boolean) => {
+    (
+      input: Omit<Expense, 'id' | 'createdAt'>,
+      repeatMonthly: boolean,
+      installmentsCount = 1
+    ) => {
       const nowIso = new Date().toISOString();
-      const id = `exp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const baseTs = Date.now();
       const kind = input.kind ?? 'expense';
+      const count =
+        kind === 'expense' && installmentsCount > 1
+          ? Math.min(48, Math.floor(installmentsCount))
+          : 1;
+
       setState((prev) => {
+        if (count > 1) {
+          const groupId = `inst-${baseTs}-${Math.random().toString(36).slice(2, 6)}`;
+          const [yStr, mStr, dStr] = input.date.split('-');
+          const baseMonth = `${yStr}-${mStr}`;
+          const baseDay = Number(dStr) || 1;
+          const baseAmount = Math.floor((input.amount / count) * 100) / 100;
+          const remainder = Math.round((input.amount - baseAmount * count) * 100) / 100;
+          const created: Expense[] = [];
+
+          for (let i = 0; i < count; i += 1) {
+            const targetMonth = shiftMonth(baseMonth, i);
+            const clampedDay = Math.min(baseDay, getDaysInMonth(targetMonth));
+            const date = `${targetMonth}-${String(clampedDay).padStart(2, '0')}`;
+            const amt =
+              i === count - 1
+                ? Math.round((baseAmount + remainder) * 100) / 100
+                : baseAmount;
+            const entry: Expense = {
+              ...input,
+              id: `exp-${baseTs}-${i}-${Math.random().toString(36).slice(2, 5)}`,
+              amount: amt,
+              date,
+              kind: 'expense',
+              paid: i === 0 ? (input.paid ?? true) : false,
+              installmentGroupId: groupId,
+              installmentIndex: i + 1,
+              installmentTotal: count,
+              createdAt: nowIso,
+            };
+            created.push(entry);
+            if (entry.paid === false) {
+              void scheduleBillReminder(
+                entry,
+                prev.settings.locale,
+                prev.settings.currency
+              );
+            }
+          }
+
+          return {
+            ...prev,
+            expenses: [...created, ...prev.expenses],
+          };
+        }
+
+        const id = `exp-${baseTs}-${Math.random().toString(36).slice(2, 6)}`;
         let ruleId: string | undefined = input.recurringRuleId;
         let nextRules = prev.recurringRules;
         if (repeatMonthly && !ruleId) {
-          ruleId = `rec-${Date.now()}`;
+          ruleId = `rec-${baseTs}`;
           const dayOfMonth = Number(input.date.split('-')[2]) || 1;
           const newRule: RecurringRule = {
             id: ruleId,
@@ -294,6 +386,7 @@ export function useFinanceStore() {
             note: input.note,
             avoidable: input.avoidable,
             kind,
+            paymentMethod: input.paymentMethod,
             active: true,
             createdAt: nowIso,
           };
@@ -389,12 +482,113 @@ export function useFinanceStore() {
     }));
   }, []);
 
+  const addCategory = useCallback((cat: Omit<Category, 'id'>) => {
+    const id = `cat-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    setState((prev) => ({
+      ...prev,
+      categories: [...prev.categories, { ...cat, id, custom: true }],
+    }));
+  }, []);
+
   const updateCategory = useCallback((id: string, patch: Partial<Category>) => {
     setState((prev) => ({
       ...prev,
       categories: prev.categories.map((c) => (c.id === id ? { ...c, ...patch } : c)),
     }));
   }, []);
+
+  const deleteCategory = useCallback((id: string) => {
+    setState((prev) => {
+      const target = prev.categories.find((c) => c.id === id);
+      if (!target?.custom) return prev;
+      return {
+        ...prev,
+        categories: prev.categories.filter((c) => c.id !== id),
+      };
+    });
+  }, []);
+
+  const addGoal = useCallback((goal: Omit<SavingsGoal, 'id' | 'createdAt'>) => {
+    const id = `goal-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    setState((prev) => ({
+      ...prev,
+      goals: [
+        ...prev.goals,
+        { ...goal, id, createdAt: new Date().toISOString() },
+      ],
+    }));
+  }, []);
+
+  const updateGoal = useCallback((id: string, patch: Partial<SavingsGoal>) => {
+    setState((prev) => ({
+      ...prev,
+      goals: prev.goals.map((g) => (g.id === id ? { ...g, ...patch } : g)),
+    }));
+  }, []);
+
+  const contributeToGoal = useCallback((id: string, delta: number) => {
+    setState((prev) => ({
+      ...prev,
+      goals: prev.goals.map((g) =>
+        g.id === id
+          ? { ...g, currentAmount: Math.max(0, Math.round((g.currentAmount + delta) * 100) / 100) }
+          : g
+      ),
+    }));
+  }, []);
+
+  const deleteGoal = useCallback((id: string) => {
+    setState((prev) => ({
+      ...prev,
+      goals: prev.goals.filter((g) => g.id !== id),
+    }));
+  }, []);
+
+  const importBankTransactions = useCallback(
+    (items: ImportedTransaction[]): { imported: number; skipped: number } => {
+      const existingKeys = new Set(
+        state.expenses.map(
+          (e) => `${e.date}|${e.amount.toFixed(2)}|${(e.note || '').trim().toLowerCase()}`
+        )
+      );
+      const nowIso = new Date().toISOString();
+      const baseTs = Date.now();
+      const additions: Expense[] = [];
+      let imported = 0;
+      let skipped = 0;
+
+      items.forEach((item, idx) => {
+        const key = `${item.date}|${item.amount.toFixed(2)}|${(item.note || '').trim().toLowerCase()}`;
+        if (existingKeys.has(key)) {
+          skipped += 1;
+          return;
+        }
+        existingKeys.add(key);
+        imported += 1;
+        additions.push({
+          id: `imp-${baseTs}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
+          amount: item.amount,
+          categoryId: item.categoryId,
+          date: item.date,
+          note: item.note,
+          avoidable: false,
+          paid: true,
+          kind: item.kind,
+          paymentMethod: item.paymentMethod,
+          createdAt: nowIso,
+        });
+      });
+
+      if (additions.length > 0) {
+        setState((prev) => ({
+          ...prev,
+          expenses: [...additions, ...prev.expenses],
+        }));
+      }
+      return { imported, skipped };
+    },
+    [state.expenses]
+  );
 
   const getRecentNotesForCategory = useCallback(
     (categoryId: string): string[] => {
@@ -592,6 +786,7 @@ export function useFinanceStore() {
                 recurringRules: Array.isArray(rawData?.recurringRules)
                   ? rawData.recurringRules
                   : [],
+                goals: Array.isArray(rawData?.goals) ? rawData.goals : [],
               };
               nextDataMap[p.id] = normalized;
               saveProfileData(p.id, normalized);
@@ -625,6 +820,7 @@ export function useFinanceStore() {
           recurringRules: Array.isArray(parsed.recurringRules)
             ? parsed.recurringRules
             : [],
+          goals: Array.isArray(parsed.goals) ? parsed.goals : [],
         };
         setState(nextState);
         if (registry.activeProfileId) {
@@ -671,6 +867,7 @@ export function useFinanceStore() {
     categories: state.categories,
     expenses: state.expenses,
     recurringRules: state.recurringRules,
+    goals: state.goals,
     selectedMonth,
     setSelectedMonth,
     updateSettings,
@@ -680,7 +877,14 @@ export function useFinanceStore() {
     deleteExpense,
     toggleRecurringRule,
     deleteRecurringRule,
+    addCategory,
     updateCategory,
+    deleteCategory,
+    addGoal,
+    updateGoal,
+    contributeToGoal,
+    deleteGoal,
+    importBankTransactions,
     getRecentNotesForCategory,
     exportCsv,
     exportJsonBackup,

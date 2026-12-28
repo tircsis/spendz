@@ -1,10 +1,21 @@
 import { useMemo, useState } from 'react';
-import { Bug, ChevronLeft, ChevronRight, Repeat } from 'lucide-react';
+import {
+  Bug,
+  ChevronLeft,
+  ChevronRight,
+  CreditCard,
+  FileDown,
+  Repeat,
+  Settings2,
+  SlidersHorizontal,
+} from 'lucide-react';
 import {
   computeAntEffect,
   computeBurnRate,
+  computeCategoryBudgets,
   computeCategoryComparisons,
   computeDonutSlices,
+  computeFinancialHealthScore,
   computeMonthlyCashflow,
   filterOnlyExpensesByMonth,
   isExpense,
@@ -17,6 +28,8 @@ import {
   shiftMonth,
   STRINGS,
 } from '../lib/i18n';
+import { exportMonthlyPdfReport } from '../lib/pdfReport';
+import { getV11Strings } from '../lib/v11Strings';
 import type {
   AnalyticsPeriod,
   AnalyticsTypeFilter,
@@ -24,6 +37,8 @@ import type {
   Currency,
   Expense,
   Locale,
+  Profile,
+  SavingsGoal,
   Theme,
 } from '../types/finance';
 import { CategoryIcon } from './CategoryIcon';
@@ -34,11 +49,14 @@ interface AnalyticsTabProps {
   theme: Theme;
   monthlyLimit: number;
   selectedMonth: string;
+  activeProfile: Profile;
   categories: Category[];
   expenses: Expense[];
+  goals: SavingsGoal[];
   initialCategoryId?: string | null;
   onChangeMonth: (monthKey: string) => void;
   onEditExpense: (expense: Expense) => void;
+  onOpenCategoryManager: () => void;
 }
 
 export function AnalyticsTab({
@@ -47,18 +65,23 @@ export function AnalyticsTab({
   theme,
   monthlyLimit,
   selectedMonth,
+  activeProfile,
   categories,
   expenses,
+  goals,
   initialCategoryId = null,
   onChangeMonth,
   onEditExpense,
+  onOpenCategoryManager,
 }: AnalyticsTabProps) {
   const t = STRINGS[locale];
+  const v = getV11Strings(locale);
   const [period, setPeriod] = useState<AnalyticsPeriod>('month');
   const [typeFilter, setTypeFilter] = useState<AnalyticsTypeFilter>('all');
   const [selectedCatId, setSelectedCatId] = useState<string | null>(
     initialCategoryId
   );
+  const [cutPercents, setCutPercents] = useState<Record<string, number>>({});
 
   const allowedCatIds = useMemo(() => {
     if (typeFilter === 'all') return undefined;
@@ -74,6 +97,24 @@ export function AnalyticsTab({
 
   const cashflow = useMemo(
     () => computeMonthlyCashflow(expenses, selectedMonth),
+    [expenses, selectedMonth]
+  );
+
+  const healthScore = useMemo(
+    () => computeFinancialHealthScore(expenses, categories, selectedMonth, monthlyLimit),
+    [expenses, categories, selectedMonth, monthlyLimit]
+  );
+
+  const categoryBudgets = useMemo(
+    () => computeCategoryBudgets(expenses, categories, selectedMonth),
+    [expenses, categories, selectedMonth]
+  );
+
+  const creditCardTotal = useMemo(
+    () =>
+      filterOnlyExpensesByMonth(expenses, selectedMonth)
+        .filter((e) => e.paymentMethod === 'credit')
+        .reduce((s, e) => s + e.amount, 0),
     [expenses, selectedMonth]
   );
 
@@ -226,37 +267,260 @@ export function AnalyticsTab({
 
   return (
     <div className="px-4 pt-5 pb-28 space-y-4 animate-pop-in">
-      {/* Header + Month Selector */}
+      {/* Header + PDF + Month Selector */}
       <header className="flex items-center justify-between gap-2">
         <h1 className="font-display text-[20px] leading-[26px] font-semibold tracking-tight text-[var(--text)]">
           {t.tabAnalytics}
         </h1>
-        <div
-          className="flex items-center gap-1 px-1.5 py-1 rounded-full border"
-          style={{
-            backgroundColor: 'var(--surface)',
-            borderColor: 'var(--outline)',
-          }}
-        >
+        <div className="flex items-center gap-1.5">
           <button
             type="button"
-            onClick={() => onChangeMonth(shiftMonth(selectedMonth, -1))}
-            className="p-1 rounded-full text-[var(--text-secondary)] hover:text-[var(--text)] cursor-pointer"
+            id="analytics-export-pdf"
+            onClick={() =>
+              void exportMonthlyPdfReport({
+                profile: activeProfile,
+                locale,
+                currency,
+                monthKey: selectedMonth,
+                monthlyLimit,
+                categories,
+                expenses,
+              })
+            }
+            aria-label={v.exportPdf}
+            className="h-8 px-2.5 rounded-full border flex items-center gap-1 text-[11px] font-semibold cursor-pointer"
+            style={{
+              backgroundColor: 'var(--surface)',
+              borderColor: 'var(--outline)',
+              color: 'var(--primary)',
+            }}
           >
-            <ChevronLeft size={14} />
+            <FileDown size={13} />
+            <span>PDF</span>
           </button>
-          <span className="text-[12px] font-semibold px-1 min-w-[70px] text-center text-[var(--text)] tabular-nums">
-            {formatMonthLabel(selectedMonth, locale)}
-          </span>
-          <button
-            type="button"
-            onClick={() => onChangeMonth(shiftMonth(selectedMonth, 1))}
-            className="p-1 rounded-full text-[var(--text-secondary)] hover:text-[var(--text)] cursor-pointer"
+          <div
+            className="flex items-center gap-1 px-1.5 py-1 rounded-full border"
+            style={{
+              backgroundColor: 'var(--surface)',
+              borderColor: 'var(--outline)',
+            }}
           >
-            <ChevronRight size={14} />
-          </button>
+            <button
+              type="button"
+              onClick={() => onChangeMonth(shiftMonth(selectedMonth, -1))}
+              className="p-1 rounded-full text-[var(--text-secondary)] hover:text-[var(--text)] cursor-pointer"
+            >
+              <ChevronLeft size={14} />
+            </button>
+            <span className="text-[12px] font-semibold px-1 min-w-[70px] text-center text-[var(--text)] tabular-nums">
+              {formatMonthLabel(selectedMonth, locale)}
+            </span>
+            <button
+              type="button"
+              onClick={() => onChangeMonth(shiftMonth(selectedMonth, 1))}
+              className="p-1 rounded-full text-[var(--text-secondary)] hover:text-[var(--text)] cursor-pointer"
+            >
+              <ChevronRight size={14} />
+            </button>
+          </div>
         </div>
       </header>
+
+      {/* Financial Health Score (0-100) */}
+      {(() => {
+        const ringR = 28;
+        const ringCirc = 2 * Math.PI * ringR;
+        const offset = ringCirc * (1 - healthScore.total / 100);
+        const scoreColor =
+          healthScore.grade === 'excellent'
+            ? 'var(--primary)'
+            : healthScore.grade === 'good'
+            ? '#0891B2'
+            : healthScore.grade === 'fair'
+            ? 'var(--warn-chart)'
+            : 'var(--alert)';
+        const gradeLabel =
+          healthScore.grade === 'excellent'
+            ? v.scoreExcellent
+            : healthScore.grade === 'good'
+            ? v.scoreGood
+            : healthScore.grade === 'fair'
+            ? v.scoreFair
+            : v.scoreAttention;
+        const tipText =
+          healthScore.tipKey === 'lower_spending'
+            ? v.tipLowerSpending
+            : healthScore.tipKey === 'invest_more'
+            ? v.tipInvestMore
+            : healthScore.tipKey === 'pay_bills'
+            ? v.tipPayBills
+            : healthScore.tipKey === 'cut_avoidable'
+            ? v.tipCutAvoidable
+            : v.tipKeepGoing;
+
+        return (
+          <section id="analytics-health-score" className="econiq-card p-4 space-y-3">
+            <div className="flex items-center gap-3.5">
+              <div className="relative w-16 h-16 shrink-0 flex items-center justify-center">
+                <svg viewBox="0 0 68 68" className="w-16 h-16 -rotate-90">
+                  <circle
+                    cx="34"
+                    cy="34"
+                    r={ringR}
+                    fill="none"
+                    stroke="var(--bg)"
+                    strokeWidth="7"
+                  />
+                  <circle
+                    cx="34"
+                    cy="34"
+                    r={ringR}
+                    fill="none"
+                    stroke={scoreColor}
+                    strokeWidth="7"
+                    strokeLinecap="round"
+                    strokeDasharray={ringCirc}
+                    strokeDashoffset={offset}
+                  />
+                </svg>
+                <span
+                  className="absolute font-display text-[17px] font-bold tabular-nums"
+                  style={{ color: scoreColor }}
+                >
+                  {healthScore.total}
+                </span>
+              </div>
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <div className="flex items-center gap-2">
+                  <h2 className="text-[14.5px] font-semibold text-[var(--text)]">
+                    {v.healthScoreTitle}
+                  </h2>
+                  <span
+                    className="px-2 py-0.5 rounded-full text-[10px] font-bold"
+                    style={{
+                      backgroundColor: `${scoreColor}20`,
+                      color: scoreColor,
+                    }}
+                  >
+                    {gradeLabel}
+                  </span>
+                </div>
+                <p className="text-[11.5px] leading-[15px] text-[var(--text-secondary)]">
+                  {tipText}
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-4 gap-2 pt-1">
+              {[
+                { label: v.pillarLimit, val: healthScore.limitScore, max: 35 },
+                { label: v.pillarSavings, val: healthScore.savingsScore, max: 25 },
+                { label: v.pillarBills, val: healthScore.billsScore, max: 20 },
+                { label: v.pillarAvoidable, val: healthScore.avoidableScore, max: 20 },
+              ].map((p) => (
+                <div key={p.label} className="space-y-1">
+                  <div className="flex items-center justify-between text-[10px] text-[var(--text-secondary)] tabular-nums">
+                    <span className="truncate">{p.label}</span>
+                    <span className="font-semibold text-[var(--text)]">{p.val}</span>
+                  </div>
+                  <div className="h-1.5 rounded-full bg-[var(--bg)] overflow-hidden">
+                    <div
+                      className="h-full rounded-full"
+                      style={{
+                        width: `${Math.round((p.val / p.max) * 100)}%`,
+                        backgroundColor: scoreColor,
+                      }}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        );
+      })()}
+
+      {/* Credit Card Bill Summary (when credit expenses exist) */}
+      {creditCardTotal > 0 && (
+        <section
+          className="econiq-card px-4 py-3 flex items-center justify-between gap-2"
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div
+              className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0"
+              style={{
+                backgroundColor: 'var(--primary-soft)',
+                color: 'var(--primary)',
+              }}
+            >
+              <CreditCard size={16} />
+            </div>
+            <span className="text-[13px] font-semibold text-[var(--text)] truncate">
+              {v.creditCardMonthTotal}
+            </span>
+          </div>
+          <span className="font-display text-[15px] font-bold text-[var(--text)] tabular-nums shrink-0">
+            {formatCurrency(creditCardTotal, locale, currency)}
+          </span>
+        </section>
+      )}
+
+      {/* Category Budgets Progress */}
+      <section id="analytics-category-budgets" className="econiq-card p-4 space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-[14.5px] font-semibold text-[var(--text)]">
+            {v.categoryBudgetTitle}
+          </h2>
+          <button
+            type="button"
+            id="analytics-manage-budgets"
+            onClick={onOpenCategoryManager}
+            className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-[var(--primary)] cursor-pointer"
+          >
+            <Settings2 size={13} />
+            <span>{v.manageCategories}</span>
+          </button>
+        </div>
+
+        {categoryBudgets.length === 0 ? (
+          <p className="text-[12px] text-[var(--text-secondary)]">
+            {v.categoryBudgetPlaceholder}
+          </p>
+        ) : (
+          <div className="space-y-2.5">
+            {categoryBudgets.map((b) => {
+              const barColor = b.isOver
+                ? 'var(--alert)'
+                : b.isWarn
+                ? 'var(--warn-chart)'
+                : 'var(--primary)';
+              return (
+                <div key={b.category.id} className="space-y-1">
+                  <div className="flex items-center justify-between text-[12px] gap-2">
+                    <span className="font-semibold text-[var(--text)] truncate flex items-center gap-1.5">
+                      <CategoryIcon name={b.category.icon} size={13} />
+                      {getCategoryName(b.category, locale)}
+                    </span>
+                    <span className="tabular-nums text-[var(--text-secondary)] shrink-0">
+                      <strong style={{ color: barColor }}>{b.percent}%</strong> ·{' '}
+                      {formatCurrency(b.spent, locale, currency)} /{' '}
+                      {formatCurrency(b.budget, locale, currency)}
+                    </span>
+                  </div>
+                  <div className="h-2 rounded-full bg-[var(--bg)] overflow-hidden">
+                    <div
+                      className="h-full rounded-full transition-all"
+                      style={{
+                        width: `${Math.min(100, b.percent)}%`,
+                        backgroundColor: barColor,
+                      }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
 
       {/* Filters: Period & Type */}
       <div className="space-y-2">
@@ -805,11 +1069,12 @@ export function AnalyticsTab({
             {t.antEmpty}
           </div>
         ) : (
-          <div className="space-y-3">
+          <div className="space-y-3.5">
             {antItems.map((item) => {
               const cat = catMap.get(item.categoryId);
               const maxAnnual = Math.max(1, antItems[0]?.annualImpact ?? 1);
               const barPct = Math.min(100, (item.annualImpact / maxAnnual) * 100);
+              const cutPct = cutPercents[item.key] ?? 0;
               return (
                 <div key={item.key} className="space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
@@ -848,15 +1113,100 @@ export function AnalyticsTab({
                       }}
                     />
                   </div>
-                  {cat && (
-                    <div className="flex items-center gap-1 text-[10px] text-[var(--text-secondary)]">
-                      <CategoryIcon name={cat.icon} size={11} />
-                      <span>{getCategoryName(cat, locale)}</span>
+                  <div className="flex items-center justify-between gap-2 text-[10.5px] text-[var(--text-secondary)]">
+                    <div className="flex items-center gap-1 min-w-0">
+                      {cat && <CategoryIcon name={cat.icon} size={11} />}
+                      <span className="truncate">{cat ? getCategoryName(cat, locale) : ''}</span>
                     </div>
-                  )}
+                    <div className="flex items-center gap-2 shrink-0">
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        step={10}
+                        aria-label={`Cut ${item.label}`}
+                        data-testid={`sim-slider-${item.key}`}
+                        value={cutPct}
+                        onChange={(e) =>
+                          setCutPercents((prev) => ({
+                            ...prev,
+                            [item.key]: Number(e.target.value),
+                          }))
+                        }
+                        className="w-20 accent-[var(--primary)] cursor-pointer"
+                      />
+                      <span className="w-8 text-right font-semibold tabular-nums" style={{ color: cutPct > 0 ? 'var(--primary)' : 'var(--text-secondary)' }}>
+                        -{cutPct}%
+                      </span>
+                    </div>
+                  </div>
                 </div>
               );
             })}
+
+            {/* What-If Simulator Total Summary */}
+            {(() => {
+              const monthlySaved = antItems.reduce(
+                (sum, item) => sum + item.totalMonth * ((cutPercents[item.key] ?? 0) / 100),
+                0
+              );
+              const annualSaved = monthlySaved * 12;
+              const primaryGoal = goals.find((g) => g.currentAmount < g.targetAmount);
+              const goalMonths =
+                primaryGoal && monthlySaved > 0
+                  ? Math.max(
+                      1,
+                      Math.round(
+                        (primaryGoal.targetAmount - primaryGoal.currentAmount) /
+                          monthlySaved
+                      )
+                    )
+                  : null;
+              return (
+                <div
+                  id="analytics-whatif-box"
+                  className="p-3 rounded-xl border space-y-1.5 mt-2"
+                  style={{
+                    backgroundColor: monthlySaved > 0 ? 'var(--primary-soft)' : 'var(--bg)',
+                    borderColor: monthlySaved > 0 ? 'var(--primary)' : 'var(--outline)',
+                  }}
+                >
+                  <div className="flex items-center gap-1.5 text-[12px] font-semibold" style={{ color: monthlySaved > 0 ? 'var(--primary)' : 'var(--text)' }}>
+                    <SlidersHorizontal size={13} />
+                    <span>{v.simulatorTitle}</span>
+                  </div>
+                  {monthlySaved > 0 ? (
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between text-[12.5px] tabular-nums">
+                        <span className="text-[var(--text-secondary)]">
+                          {v.simulatorMonthly}:{' '}
+                          <strong className="text-[var(--primary)]">
+                            {formatCurrency(monthlySaved, locale, currency)}
+                          </strong>
+                        </span>
+                        <span className="text-[var(--text-secondary)]">
+                          {v.simulatorAnnual}:{' '}
+                          <strong id="whatif-annual-value" className="text-[var(--primary)]">
+                            {formatCurrency(annualSaved, locale, currency)}
+                          </strong>
+                        </span>
+                      </div>
+                      {primaryGoal && goalMonths !== null && (
+                        <div className="text-[11px] font-medium text-[var(--primary)]">
+                          {v.simulatorGoalBoost
+                            .replace('{goal}', primaryGoal.title)
+                            .replace('{months}', String(goalMonths))}
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <p className="text-[11.5px] text-[var(--text-secondary)]">
+                      {v.simulatorHint}
+                    </p>
+                  )}
+                </div>
+              );
+            })()}
           </div>
         )}
       </section>

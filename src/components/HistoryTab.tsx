@@ -2,9 +2,11 @@ import { useMemo, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
+  CalendarDays,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  List,
   Pencil,
   Repeat,
   Search,
@@ -13,7 +15,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { getEntryKind } from '../lib/analytics';
+import { computeMonthCalendar, getEntryKind } from '../lib/analytics';
 import {
   formatCurrency,
   formatMonthLabel,
@@ -21,11 +23,13 @@ import {
   shiftMonth,
   STRINGS,
 } from '../lib/i18n';
+import { getV11Strings } from '../lib/v11Strings';
 import type {
   Category,
   Currency,
   Expense,
   Locale,
+  PaymentMethod,
   Theme,
   TransactionKind,
 } from '../types/finance';
@@ -68,12 +72,16 @@ export function HistoryTab({
   onOpenSettings,
 }: HistoryTabProps) {
   const t = STRINGS[locale];
+  const v = getV11Strings(locale);
   const [query, setQuery] = useState('');
+  const [viewMode, setViewMode] = useState<'list' | 'calendar'>('list');
+  const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [viewAllMonths, setViewAllMonths] = useState(false);
   const [sortBy, setSortBy] = useState<SortBy>('date');
   const [sortDir, setSortDir] = useState<SortDir>('asc');
   const [kindFilter, setKindFilter] = useState<'all' | TransactionKind>('all');
   const [catFilter, setCatFilter] = useState<string>('all');
+  const [methodFilter, setMethodFilter] = useState<'all' | PaymentMethod>('all');
   const [onlyUnpaid, setOnlyUnpaid] = useState(false);
   const [onlyAvoidable, setOnlyAvoidable] = useState(false);
   const [onlyRecurring, setOnlyRecurring] = useState(false);
@@ -84,15 +92,36 @@ export function HistoryTab({
     [categories]
   );
 
+  const calendarData = useMemo(
+    () => computeMonthCalendar(expenses, selectedMonth),
+    [expenses, selectedMonth]
+  );
+
+  const pmLabel = (pm: PaymentMethod | undefined) => {
+    if (!pm) return null;
+    const map: Record<PaymentMethod, string> = {
+      pix: v.pmPix,
+      debit: v.pmDebit,
+      credit: v.pmCredit,
+      cash: v.pmCash,
+      transfer: v.pmTransfer,
+    };
+    return map[pm] ?? null;
+  };
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return expenses.filter((e) => {
-      if (!viewAllMonths && !e.date.startsWith(`${selectedMonth}-`)) {
+      if (selectedDay && e.date !== selectedDay) {
+        return false;
+      }
+      if (!selectedDay && !viewAllMonths && !e.date.startsWith(`${selectedMonth}-`)) {
         return false;
       }
       const k = getEntryKind(e);
       if (kindFilter !== 'all' && k !== kindFilter) return false;
       if (catFilter !== 'all' && e.categoryId !== catFilter) return false;
+      if (methodFilter !== 'all' && e.paymentMethod !== methodFilter) return false;
       if (onlyUnpaid && (k !== 'expense' || e.paid !== false)) return false;
       if (onlyAvoidable && !e.avoidable) return false;
       if (onlyRecurring && !e.recurringRuleId) return false;
@@ -106,11 +135,13 @@ export function HistoryTab({
     });
   }, [
     expenses,
+    selectedDay,
     viewAllMonths,
     selectedMonth,
     query,
     kindFilter,
     catFilter,
+    methodFilter,
     onlyUnpaid,
     onlyAvoidable,
     onlyRecurring,
@@ -211,6 +242,17 @@ export function HistoryTab({
                   title={t.avoidableTag}
                 />
               )}
+              {entry.installmentTotal && entry.installmentTotal > 1 && (
+                <span
+                  className="px-1.5 py-0.5 rounded-full text-[9.5px] font-semibold shrink-0 tabular-nums"
+                  style={{
+                    backgroundColor: 'var(--bg)',
+                    color: 'var(--text-secondary)',
+                  }}
+                >
+                  {entry.installmentIndex ?? 1}/{entry.installmentTotal}
+                </span>
+              )}
               {entry.recurringRuleId && (
                 <Repeat size={11} className="shrink-0 text-[var(--primary)]" />
               )}
@@ -223,6 +265,17 @@ export function HistoryTab({
               <span className="text-[11.5px] text-[var(--text-secondary)] truncate">
                 {cat ? getCategoryName(cat, locale) : ''}
               </span>
+              {pmLabel(entry.paymentMethod) && (
+                <span
+                  className="px-1.5 py-0.5 rounded-full text-[9.5px] font-medium shrink-0"
+                  style={{
+                    backgroundColor: 'var(--bg)',
+                    color: 'var(--text-secondary)',
+                  }}
+                >
+                  {pmLabel(entry.paymentMethod)}
+                </span>
+              )}
               {kind === 'expense' && (
                 <button
                   type="button"
@@ -280,25 +333,66 @@ export function HistoryTab({
 
   return (
     <div className="px-4 pt-5 pb-28 space-y-3.5 animate-pop-in">
-      {/* Header with Settings Gear */}
-      <header className="flex items-center justify-between">
+      {/* Header with View Switcher & Settings Gear */}
+      <header className="flex items-center justify-between gap-2">
         <h1 className="font-display text-[20px] leading-[26px] font-semibold tracking-tight text-[var(--text)]">
           {t.tabHistory}
         </h1>
-        <button
-          type="button"
-          id="history-settings-btn"
-          onClick={onOpenSettings}
-          aria-label={t.settingsTitle}
-          className="w-9 h-9 rounded-full border flex items-center justify-center transition-colors cursor-pointer"
-          style={{
-            backgroundColor: 'var(--surface)',
-            borderColor: 'var(--outline)',
-            color: 'var(--text)',
-          }}
-        >
-          <Settings size={18} />
-        </button>
+        <div className="flex items-center gap-2">
+          <div
+            className="flex items-center p-0.5 rounded-full border"
+            style={{
+              backgroundColor: 'var(--surface)',
+              borderColor: 'var(--outline)',
+            }}
+          >
+            <button
+              type="button"
+              id="history-view-list"
+              onClick={() => setViewMode('list')}
+              aria-label={v.viewList}
+              className="px-2.5 py-1 rounded-full text-[11.5px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors"
+              style={{
+                backgroundColor: viewMode === 'list' ? 'var(--primary-soft)' : 'transparent',
+                color: viewMode === 'list' ? 'var(--primary)' : 'var(--text-secondary)',
+              }}
+            >
+              <List size={13} />
+              <span>{v.viewList}</span>
+            </button>
+            <button
+              type="button"
+              id="history-view-calendar"
+              onClick={() => {
+                setViewMode('calendar');
+                setViewAllMonths(false);
+              }}
+              aria-label={v.viewCalendar}
+              className="px-2.5 py-1 rounded-full text-[11.5px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors"
+              style={{
+                backgroundColor: viewMode === 'calendar' ? 'var(--primary-soft)' : 'transparent',
+                color: viewMode === 'calendar' ? 'var(--primary)' : 'var(--text-secondary)',
+              }}
+            >
+              <CalendarDays size={13} />
+              <span>{v.viewCalendar}</span>
+            </button>
+          </div>
+          <button
+            type="button"
+            id="history-settings-btn"
+            onClick={onOpenSettings}
+            aria-label={t.settingsTitle}
+            className="w-9 h-9 rounded-full border flex items-center justify-center transition-colors cursor-pointer"
+            style={{
+              backgroundColor: 'var(--surface)',
+              borderColor: 'var(--outline)',
+              color: 'var(--text)',
+            }}
+          >
+            <Settings size={18} />
+          </button>
+        </div>
       </header>
 
       {/* Month Switcher + All Months Toggle */}
@@ -317,6 +411,7 @@ export function HistoryTab({
             id="history-month-prev"
             onClick={() => {
               setViewAllMonths(false);
+              setSelectedDay(null);
               onChangeMonth(shiftMonth(selectedMonth, -1));
             }}
             aria-label="Previous month"
@@ -335,6 +430,7 @@ export function HistoryTab({
             id="history-month-next"
             onClick={() => {
               setViewAllMonths(false);
+              setSelectedDay(null);
               onChangeMonth(shiftMonth(selectedMonth, 1));
             }}
             aria-label="Next month"
@@ -347,7 +443,10 @@ export function HistoryTab({
         <button
           type="button"
           id="history-all-months"
-          onClick={() => setViewAllMonths((v) => !v)}
+          onClick={() => {
+            setSelectedDay(null);
+            setViewAllMonths((val) => !val);
+          }}
           className="px-3 py-1.5 rounded-full text-[12px] font-semibold border transition-colors cursor-pointer shrink-0"
           style={{
             backgroundColor: viewAllMonths
@@ -360,6 +459,93 @@ export function HistoryTab({
           {t.allMonths}
         </button>
       </div>
+
+      {/* Calendar View with Zero-Spend Days */}
+      {viewMode === 'calendar' && (
+        <section id="history-calendar-card" className="econiq-card p-3.5 space-y-2.5">
+          <div className="flex items-center justify-between text-[12px]">
+            <span
+              id="history-zero-spend-badge"
+              className="px-2.5 py-1 rounded-full font-semibold tabular-nums"
+              style={{
+                backgroundColor: 'var(--primary-soft)',
+                color: 'var(--primary)',
+              }}
+            >
+              {calendarData.zeroSpendCount} {v.zeroSpendDays}
+            </span>
+            {selectedDay && (
+              <button
+                type="button"
+                id="history-clear-day"
+                onClick={() => setSelectedDay(null)}
+                className="text-[11.5px] font-semibold text-[var(--alert)] cursor-pointer"
+              >
+                {v.clearDayFilter} ({selectedDay.slice(8, 10)}/{selectedDay.slice(5, 7)})
+              </button>
+            )}
+          </div>
+
+          <div className="grid grid-cols-7 gap-1 text-center">
+            {v.weekdaysShort.map((wd, i) => (
+              <span
+                key={`${wd}-${i}`}
+                className="text-[10px] font-semibold text-[var(--text-secondary)] py-1"
+              >
+                {wd}
+              </span>
+            ))}
+            {Array.from({ length: calendarData.leadingEmpty }).map((_, i) => (
+              <span key={`empty-${i}`} />
+            ))}
+            {calendarData.days.map((d) => {
+              const isSelected = selectedDay === d.dateStr;
+              return (
+                <button
+                  key={d.dateStr}
+                  type="button"
+                  id={`cal-day-${d.day}`}
+                  onClick={() => setSelectedDay(isSelected ? null : d.dateStr)}
+                  className="h-10 rounded-xl border flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-all tabular-nums"
+                  style={{
+                    backgroundColor: isSelected
+                      ? 'var(--primary)'
+                      : d.isZeroSpend
+                      ? 'var(--primary-soft)'
+                      : 'var(--bg)',
+                    borderColor: isSelected
+                      ? 'var(--primary)'
+                      : d.unpaidCount > 0
+                      ? 'var(--warn-chart)'
+                      : 'transparent',
+                    color: isSelected
+                      ? 'var(--on-primary)'
+                      : d.isZeroSpend
+                      ? 'var(--primary)'
+                      : 'var(--text)',
+                  }}
+                >
+                  <span className="text-[11.5px] font-semibold leading-none">{d.day}</span>
+                  <div className="flex items-center gap-0.5">
+                    {d.unpaidCount > 0 && (
+                      <span
+                        className="w-1.5 h-1.5 rounded-full"
+                        style={{ backgroundColor: isSelected ? '#FFFFFF' : 'var(--warn-chart)' }}
+                      />
+                    )}
+                    {d.expenseTotal > 0 && d.unpaidCount === 0 && (
+                      <span
+                        className="w-1.5 h-1.5 rounded-full"
+                        style={{ backgroundColor: isSelected ? '#FFFFFF' : 'var(--alert)' }}
+                      />
+                    )}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* Search Bar */}
       <div
@@ -502,6 +688,27 @@ export function HistoryTab({
           <Repeat size={12} />
           {t.onlyRecurring}
         </button>
+        {(['pix', 'debit', 'credit', 'cash', 'transfer'] as PaymentMethod[]).map(
+          (pm) => {
+            const active = methodFilter === pm;
+            return (
+              <button
+                key={pm}
+                type="button"
+                id={`history-pm-${pm}`}
+                onClick={() => setMethodFilter(active ? 'all' : pm)}
+                className="shrink-0 px-3 py-1.5 rounded-full text-[12px] font-medium border transition-colors cursor-pointer"
+                style={{
+                  backgroundColor: active ? 'var(--primary-soft)' : 'var(--surface)',
+                  borderColor: active ? 'var(--primary)' : 'var(--outline)',
+                  color: active ? 'var(--primary)' : 'var(--text-secondary)',
+                }}
+              >
+                {pmLabel(pm)}
+              </button>
+            );
+          }
+        )}
         {categories
           .filter(
             (c) => kindFilter === 'all' || (c.kind ?? 'expense') === kindFilter

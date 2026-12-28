@@ -1,19 +1,32 @@
 import type {
   AntEffectItem,
   BurnRatePoint,
+  CalendarDaySummary,
   Category,
+  CategoryBudgetProgress,
   CategoryComparison,
   Currency,
   DonutSlice,
   Expense,
+  FinancialHealthScore,
   Locale,
   MonthlyCashflow,
+  SafeToSpendSummary,
   SavingsAlert,
   Theme,
   TopExpenseSummary,
   TransactionKind,
 } from '../types/finance';
-import { formatCurrency, getCategoryName, getDaysInMonth, shiftMonth, STRINGS } from './i18n';
+import {
+  formatCurrency,
+  getCategoryName,
+  getDaysInMonth,
+  getMonthKey,
+  shiftMonth,
+  STRINGS,
+  toDateStr,
+} from './i18n';
+import { getV11Strings } from './v11Strings';
 
 export function getEntryKind(e: Expense): TransactionKind {
   return e.kind ?? 'expense';
@@ -447,5 +460,221 @@ export function computeSavingsAlerts(params: {
     }
   }
 
+  // Rule 5: Orçamento por Categoria excedido
+  const catBudgets = computeCategoryBudgets(allExpenses, categories, monthKey);
+  const v11 = getV11Strings(locale);
+  for (const b of catBudgets) {
+    if (b.isOver) {
+      const catName = getCategoryName(b.category, locale);
+      const over = b.spent - b.budget;
+      alerts.unshift({
+        id: `cat-budget-${b.category.id}`,
+        kind: 'category_budget',
+        severity: 'alert',
+        categoryId: b.category.id,
+        title: `${catName}: ${v11.overBudget}`,
+        body: `+${formatCurrency(over, locale, currency)} (${formatCurrency(b.spent, locale, currency)} / ${formatCurrency(b.budget, locale, currency)})`,
+      });
+      break;
+    }
+  }
+
   return alerts;
 }
+
+export function computeSafeToSpend(
+  expenses: Expense[],
+  monthKey: string,
+  monthlyLimit: number,
+  refDate: Date = new Date()
+): SafeToSpendSummary | null {
+  if (!monthlyLimit || monthlyLimit <= 0) return null;
+  const daysInMonth = getDaysInMonth(monthKey);
+  const currentMonthKey = getMonthKey(refDate);
+  const todayStr = toDateStr(refDate);
+  let daysRemaining = 1;
+  if (monthKey === currentMonthKey) {
+    daysRemaining = Math.max(1, daysInMonth - refDate.getDate() + 1);
+  } else if (monthKey > currentMonthKey) {
+    daysRemaining = daysInMonth;
+  }
+
+  const monthExp = filterOnlyExpensesByMonth(expenses, monthKey);
+  const spentPaid = monthExp
+    .filter((e) => (e.paid ?? true) || e.date <= todayStr)
+    .reduce((s, e) => s + e.amount, 0);
+  const unpaidBillsRemaining = monthExp
+    .filter((e) => e.paid === false && e.date > todayStr)
+    .reduce((s, e) => s + e.amount, 0);
+
+  const remainingBudget = monthlyLimit - spentPaid;
+  const availableAfterBills = monthlyLimit - spentPaid - unpaidBillsRemaining;
+  const perDay = availableAfterBills / daysRemaining;
+
+  return {
+    remainingBudget,
+    unpaidBillsRemaining,
+    availableAfterBills,
+    daysRemaining,
+    perDay,
+    isOver: availableAfterBills < 0,
+  };
+}
+
+export function computeCategoryBudgets(
+  expenses: Expense[],
+  categories: Category[],
+  monthKey: string
+): CategoryBudgetProgress[] {
+  const monthExp = filterOnlyExpensesByMonth(expenses, monthKey);
+  const spentMap = new Map<string, number>();
+  for (const e of monthExp) {
+    spentMap.set(e.categoryId, (spentMap.get(e.categoryId) ?? 0) + e.amount);
+  }
+
+  return categories
+    .filter((c) => (c.kind ?? 'expense') === 'expense' && (c.monthlyBudget ?? 0) > 0)
+    .map((category) => {
+      const budget = category.monthlyBudget ?? 0;
+      const spent = spentMap.get(category.id) ?? 0;
+      const percent = budget > 0 ? Math.round((spent / budget) * 100) : 0;
+      return {
+        category,
+        spent,
+        budget,
+        percent,
+        isOver: spent > budget,
+        isWarn: spent <= budget && percent >= 80,
+      };
+    })
+    .sort((a, b) => b.percent - a.percent);
+}
+
+export function computeFinancialHealthScore(
+  expenses: Expense[],
+  categories: Category[],
+  monthKey: string,
+  monthlyLimit: number,
+  refDate: Date = new Date()
+): FinancialHealthScore {
+  const cashflow = computeMonthlyCashflow(expenses, monthKey);
+  const monthExp = filterOnlyExpensesByMonth(expenses, monthKey);
+  const todayStr = toDateStr(refDate);
+
+  // Pillar 1: Budget Limit (0..35)
+  let limitScore = 26;
+  if (monthlyLimit > 0) {
+    const ratio = cashflow.expenses / monthlyLimit;
+    if (ratio <= 0.75) limitScore = 35;
+    else if (ratio <= 0.9) limitScore = 29;
+    else if (ratio <= 1.0) limitScore = 22;
+    else if (ratio <= 1.15) limitScore = 12;
+    else limitScore = 4;
+  }
+
+  // Pillar 2: Savings / Investment Rate (0..25)
+  let savingsScore = 12;
+  if (cashflow.income > 0) {
+    const savedRatio = (cashflow.investments + Math.max(0, cashflow.balance)) / cashflow.income;
+    if (savedRatio >= 0.2) savingsScore = 25;
+    else if (savedRatio >= 0.12) savingsScore = 19;
+    else if (savedRatio >= 0.05) savingsScore = 13;
+    else if (cashflow.balance >= 0) savingsScore = 8;
+    else savingsScore = 2;
+  } else if (cashflow.investments > 0) {
+    savingsScore = 18;
+  }
+
+  // Pillar 3: Bills paid on time (0..20)
+  const overdueCount = monthExp.filter((e) => e.paid === false && e.date < todayStr).length;
+  const billsScore = Math.max(0, 20 - overdueCount * 6);
+
+  // Pillar 4: Avoidable expenses ratio (0..20)
+  const flexSet = new Set(categories.filter((c) => c.type === 'flexible').map((c) => c.id));
+  const avoidableSum = monthExp
+    .filter((e) => e.avoidable || flexSet.has(e.categoryId))
+    .reduce((s, e) => s + e.amount, 0);
+  let avoidableScore = 20;
+  if (cashflow.expenses > 0) {
+    const avRatio = avoidableSum / cashflow.expenses;
+    if (avRatio <= 0.2) avoidableScore = 20;
+    else if (avRatio <= 0.35) avoidableScore = 15;
+    else if (avRatio <= 0.5) avoidableScore = 10;
+    else avoidableScore = 4;
+  }
+
+  const total = Math.max(0, Math.min(100, limitScore + savingsScore + billsScore + avoidableScore));
+  const grade: FinancialHealthScore['grade'] =
+    total >= 80 ? 'excellent' : total >= 65 ? 'good' : total >= 45 ? 'fair' : 'attention';
+
+  let tipKey: FinancialHealthScore['tipKey'] = 'keep_going';
+  if (limitScore <= 15) tipKey = 'lower_spending';
+  else if (billsScore <= 14) tipKey = 'pay_bills';
+  else if (savingsScore <= 13) tipKey = 'invest_more';
+  else if (avoidableScore <= 10) tipKey = 'cut_avoidable';
+
+  return {
+    total,
+    grade,
+    limitScore,
+    savingsScore,
+    billsScore,
+    avoidableScore,
+    tipKey,
+  };
+}
+
+export function computeMonthCalendar(
+  expenses: Expense[],
+  monthKey: string,
+  refDate: Date = new Date()
+): { days: CalendarDaySummary[]; zeroSpendCount: number; leadingEmpty: number } {
+  const [y, m] = monthKey.split('-').map(Number);
+  const daysInMonth = getDaysInMonth(monthKey);
+  const leadingEmpty = new Date(y, m - 1, 1).getDay(); // 0 = Sunday
+  const todayStr = toDateStr(refDate);
+
+  const monthEntries = filterExpensesByMonth(expenses, monthKey);
+  const byDay = new Map<number, Expense[]>();
+  for (const e of monthEntries) {
+    const d = Number(e.date.slice(8, 10));
+    const list = byDay.get(d) ?? [];
+    list.push(e);
+    byDay.set(d, list);
+  }
+
+  const days: CalendarDaySummary[] = [];
+  let zeroSpendCount = 0;
+
+  for (let d = 1; d <= daysInMonth; d += 1) {
+    const dateStr = `${monthKey}-${String(d).padStart(2, '0')}`;
+    const list = byDay.get(d) ?? [];
+    let expenseTotal = 0;
+    let incomeTotal = 0;
+    let unpaidCount = 0;
+    for (const e of list) {
+      const k = getEntryKind(e);
+      if (k === 'income') incomeTotal += e.amount;
+      else if (k === 'expense') {
+        expenseTotal += e.amount;
+        if (e.paid === false) unpaidCount += 1;
+      }
+    }
+    const isPastOrToday = dateStr <= todayStr;
+    const isZeroSpend = isPastOrToday && expenseTotal === 0;
+    if (isZeroSpend) zeroSpendCount += 1;
+    days.push({
+      day: d,
+      dateStr,
+      expenseTotal,
+      incomeTotal,
+      unpaidCount,
+      entryCount: list.length,
+      isZeroSpend,
+      isPastOrToday,
+    });
+  }
+
+  return { days, zeroSpendCount, leadingEmpty };
+}
+

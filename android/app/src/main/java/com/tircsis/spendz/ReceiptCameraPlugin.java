@@ -31,7 +31,7 @@ import java.io.InputStream;
     }
 )
 public class ReceiptCameraPlugin extends Plugin {
-    private static final int MAX_DIMENSION = 1600;
+    private static final int MAX_DIMENSION = 2200;
     private File currentPhotoFile;
 
     @PluginMethod
@@ -149,7 +149,7 @@ public class ReceiptCameraPlugin extends Plugin {
         }
 
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
-        processed.compress(Bitmap.CompressFormat.JPEG, 85, baos);
+        processed.compress(Bitmap.CompressFormat.JPEG, 92, baos);
         processed.recycle();
         byte[] bytes = baos.toByteArray();
         String base64 = Base64.encodeToString(bytes, Base64.NO_WRAP);

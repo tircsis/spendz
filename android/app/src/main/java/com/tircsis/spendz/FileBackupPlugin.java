@@ -2,8 +2,13 @@ package com.tircsis.spendz;
 
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
+import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
+import android.print.PrintAttributes;
+import android.print.PrintManager;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
 import androidx.activity.result.ActivityResult;
 import androidx.core.content.FileProvider;
 import com.getcapacitor.JSObject;
@@ -25,6 +30,7 @@ public class FileBackupPlugin extends Plugin {
     private String pendingContent;
     private String pendingFilename;
     private String pendingMimeType;
+    private WebView activePrintWebView;
 
     @PluginMethod
     public void saveTextFile(PluginCall call) {
@@ -192,6 +198,53 @@ public class FileBackupPlugin extends Plugin {
         } catch (Exception e) {
             call.reject("Failed to read selected file: " + e.getMessage());
         }
+    }
+
+    @PluginMethod
+    public void printHtmlReport(PluginCall call) {
+        String html = call.getString("html");
+        String title = call.getString("title", "SpendZ-Report");
+        if (html == null || html.isEmpty()) {
+            call.reject("Missing HTML content");
+            return;
+        }
+        Activity activity = getActivity();
+        if (activity == null) {
+            call.reject("Activity unavailable");
+            return;
+        }
+        activity.runOnUiThread(() -> {
+            try {
+                WebView webView = new WebView(activity);
+                activePrintWebView = webView;
+                webView.setWebViewClient(new WebViewClient() {
+                    @Override
+                    public void onPageFinished(WebView view, String url) {
+                        try {
+                            PrintManager pm = (PrintManager) activity.getSystemService(Context.PRINT_SERVICE);
+                            if (pm != null) {
+                                pm.print(
+                                    title,
+                                    view.createPrintDocumentAdapter(title),
+                                    new PrintAttributes.Builder().build()
+                                );
+                            }
+                            JSObject ret = new JSObject();
+                            ret.put("printed", pm != null);
+                            call.resolve(ret);
+                        } catch (Exception e) {
+                            call.reject("Print failed: " + e.getMessage());
+                        } finally {
+                            activePrintWebView = null;
+                        }
+                    }
+                });
+                webView.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null);
+            } catch (Exception e) {
+                activePrintWebView = null;
+                call.reject("Could not render PDF: " + e.getMessage());
+            }
+        });
     }
 
     private void clearPending() {

@@ -10,6 +10,13 @@ interface BillReminderPlugin {
     triggerAtMillis: number;
   }): Promise<void>;
   cancelReminder(opts: { id: number }): Promise<void>;
+  scheduleDailyReminder(opts: {
+    hour: number;
+    minute: number;
+    title: string;
+    body: string;
+  }): Promise<void>;
+  cancelDailyReminder(): Promise<void>;
 }
 
 const BillReminder = registerPlugin<BillReminderPlugin>('BillReminder');
@@ -87,6 +94,29 @@ export async function cancelBillReminder(expenseId: string): Promise<void> {
   if (!Capacitor.isNativePlatform()) return;
   try {
     await BillReminder.cancelReminder({ id: hashExpenseId(expenseId) });
+  } catch {
+    // ignore errors
+  }
+}
+
+export async function scheduleDailyReminder(
+  hour: number,
+  minute: number,
+  title: string,
+  body: string
+): Promise<void> {
+  if (!Capacitor.isNativePlatform()) return;
+  try {
+    await BillReminder.scheduleDailyReminder({ hour, minute, title, body });
+  } catch {
+    // ignore permission denial gracefully
+  }
+}
+
+export async function cancelDailyReminder(): Promise<void> {
+  if (!Capacitor.isNativePlatform()) return;
+  try {
+    await BillReminder.cancelDailyReminder();
   } catch {
     // ignore errors
   }

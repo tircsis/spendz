@@ -10,6 +10,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(BillReminderPlugin.class);
         registerPlugin(SpendZAdsPlugin.class);
         registerPlugin(FileBackupPlugin.class);
+        registerPlugin(AppLockPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }

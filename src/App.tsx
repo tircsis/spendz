@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react';
 import { AdBannerSlot } from './components/AdBannerSlot';
 import { AnalyticsTab } from './components/AnalyticsTab';
+import { AppLockScreen } from './components/AppLockScreen';
 import { BottomNav } from './components/BottomNav';
+import { CategoryManagerModal } from './components/CategoryManagerModal';
+import { GoalsModal } from './components/GoalsModal';
 import { HistoryTab } from './components/HistoryTab';
 import { OnboardingScreen } from './components/OnboardingScreen';
 import { OverviewTab } from './components/OverviewTab';
@@ -19,12 +22,32 @@ export function App() {
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [profilesOpen, setProfilesOpen] = useState(false);
+  const [goalsOpen, setGoalsOpen] = useState(false);
+  const [catManagerOpen, setCatManagerOpen] = useState(false);
   const [creatingProfile, setCreatingProfile] = useState(false);
   const [inspectCatId, setInspectCatId] = useState<string | null>(null);
+  const [unlocked, setUnlocked] = useState(false);
 
   useEffect(() => {
     void initAds();
   }, []);
+
+  const isLocked =
+    !unlocked &&
+    Boolean(store.activeProfile) &&
+    Boolean(store.settings.appLockEnabled) &&
+    Boolean(store.settings.appLockPin && store.settings.appLockPin.length === 4);
+
+  if (isLocked) {
+    return (
+      <AppLockScreen
+        locale={store.settings.locale}
+        expectedPin={store.settings.appLockPin!}
+        allowBiometric={Boolean(store.settings.appLockUseDeviceBiometric)}
+        onUnlock={() => setUnlocked(true)}
+      />
+    );
+  }
 
   if (!store.activeProfile || creatingProfile) {
     return (
@@ -57,12 +80,13 @@ export function App() {
   const handleSaveEntry = (
     data: Omit<Expense, 'id' | 'createdAt'>,
     repeatMonthly: boolean,
-    editId?: string
+    editId?: string,
+    installmentsCount = 1
   ) => {
     if (editId) {
       store.updateExpense(editId, data);
     } else {
-      store.addExpense(data, repeatMonthly);
+      store.addExpense(data, repeatMonthly, installmentsCount);
       void trackExpenseSavedForAd();
     }
   };
@@ -82,16 +106,24 @@ export function App() {
             currency={store.settings.currency}
             theme={store.settings.theme}
             monthlyLimit={store.settings.monthlyLimit}
+            privacyMode={Boolean(store.settings.privacyMode)}
             selectedMonth={store.selectedMonth}
             activeProfile={store.activeProfile}
             categories={store.categories}
             expenses={store.expenses}
+            goals={store.goals}
             onChangeMonth={store.setSelectedMonth}
             onToggleTheme={() =>
               store.updateSettings({
                 theme: store.settings.theme === 'dark' ? 'light' : 'dark',
               })
             }
+            onTogglePrivacy={() =>
+              store.updateSettings({
+                privacyMode: !store.settings.privacyMode,
+              })
+            }
+            onOpenGoals={() => setGoalsOpen(true)}
             onSeeAll={() => {
               setActiveTab('history');
               window.scrollTo({ top: 0 });
@@ -111,11 +143,14 @@ export function App() {
             theme={store.settings.theme}
             monthlyLimit={store.settings.monthlyLimit}
             selectedMonth={store.selectedMonth}
+            activeProfile={store.activeProfile}
             categories={store.categories}
             expenses={store.expenses}
+            goals={store.goals}
             initialCategoryId={inspectCatId}
             onChangeMonth={store.setSelectedMonth}
             onEditExpense={openEditExpense}
+            onOpenCategoryManager={() => setCatManagerOpen(true)}
           />
         )}
 
@@ -178,24 +213,57 @@ export function App() {
         onDeleteProfile={store.deleteProfile}
       />
 
+      <GoalsModal
+        open={goalsOpen}
+        locale={store.settings.locale}
+        currency={store.settings.currency}
+        goals={store.goals}
+        onClose={() => setGoalsOpen(false)}
+        onAddGoal={store.addGoal}
+        onContributeGoal={store.contributeToGoal}
+        onDeleteGoal={store.deleteGoal}
+      />
+
+      <CategoryManagerModal
+        open={catManagerOpen}
+        locale={store.settings.locale}
+        currency={store.settings.currency}
+        categories={store.categories}
+        onClose={() => setCatManagerOpen(false)}
+        onAddCategory={store.addCategory}
+        onUpdateCategory={store.updateCategory}
+        onDeleteCategory={store.deleteCategory}
+      />
+
       <SettingsModal
         open={settingsOpen}
         activeProfile={store.activeProfile}
         settings={store.settings}
         categories={store.categories}
+        expenses={store.expenses}
         recurringRules={store.recurringRules}
         onClose={() => setSettingsOpen(false)}
         onOpenProfiles={() => {
           setSettingsOpen(false);
           setProfilesOpen(true);
         }}
-        onUpdateSettings={store.updateSettings}
+        onOpenCategoryManager={() => {
+          setSettingsOpen(false);
+          setCatManagerOpen(true);
+        }}
+        onUpdateSettings={(patch) => {
+          if (patch.appLockEnabled !== undefined || patch.appLockPin !== undefined) {
+            setUnlocked(true);
+          }
+          store.updateSettings(patch);
+        }}
         onUpdateCategory={store.updateCategory}
         onToggleRecurringRule={store.toggleRecurringRule}
         onDeleteRecurringRule={store.deleteRecurringRule}
         onExportCsv={store.exportCsv}
         onExportJson={store.exportJsonBackup}
         onImportJson={store.importJsonBackup}
+        onImportStatement={store.importBankTransactions}
         onResetDemo={store.resetDemoData}
         onClearAll={store.clearAllData}
       />

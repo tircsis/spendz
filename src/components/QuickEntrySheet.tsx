@@ -21,7 +21,9 @@ interface ReceiptCameraPlugin {
 }
 
 const ReceiptCamera = registerPlugin<ReceiptCameraPlugin>('ReceiptCamera');
+import { evaluateAmountExpression, hasMathOperator } from '../lib/calculator';
 import {
+  formatCurrency,
   getCategoryName,
   getCurrencySymbol,
   getOcrLang,
@@ -29,12 +31,20 @@ import {
   STRINGS,
   toDateStr,
 } from '../lib/i18n';
-import { parseReceiptText, SAMPLE_RECEIPTS } from '../lib/receiptParser';
+import {
+  mergeParsedReceipts,
+  parseReceiptText,
+  SAMPLE_RECEIPTS,
+  type ParsedReceipt,
+} from '../lib/receiptParser';
+import { preprocessReceiptImage } from '../lib/receiptPreprocess';
+import { getV11Strings } from '../lib/v11Strings';
 import type {
   Category,
   Currency,
   Expense,
   Locale,
+  PaymentMethod,
   Theme,
   TransactionKind,
 } from '../types/finance';
@@ -52,7 +62,8 @@ interface QuickEntrySheetProps {
   onSave: (
     data: Omit<Expense, 'id' | 'createdAt'>,
     repeatMonthly: boolean,
-    editId?: string
+    editId?: string,
+    installmentsCount?: number
   ) => void;
   onDelete?: (id: string) => void;
 }
@@ -70,6 +81,7 @@ export function QuickEntrySheet({
   onDelete,
 }: QuickEntrySheetProps) {
   const t = STRINGS[locale];
+  const v11 = getV11Strings(locale);
   const amountInputRef = useRef<HTMLInputElement>(null);
   const dateInputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -86,6 +98,8 @@ export function QuickEntrySheet({
   const [note, setNote] = useState('');
   const [avoidable, setAvoidable] = useState(false);
   const [paid, setPaid] = useState(true);
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod | undefined>(undefined);
+  const [installmentsCount, setInstallmentsCount] = useState<number>(1);
   const [repeatMonthly, setRepeatMonthly] = useState(false);
   const [error, setError] = useState('');
 
@@ -113,6 +127,8 @@ export function QuickEntrySheet({
       setNote(editingExpense.note);
       setAvoidable(editingExpense.avoidable);
       setPaid(editingExpense.paid ?? true);
+      setPaymentMethod(editingExpense.paymentMethod);
+      setInstallmentsCount(1);
       setRepeatMonthly(Boolean(editingExpense.recurringRuleId));
     } else {
       setKind('expense');
@@ -122,6 +138,8 @@ export function QuickEntrySheet({
       setNote('');
       setAvoidable(false);
       setPaid(true);
+      setPaymentMethod(undefined);
+      setInstallmentsCount(1);
       setRepeatMonthly(false);
     }
     const timer = setTimeout(() => amountInputRef.current?.focus(), 140);
@@ -132,11 +150,15 @@ export function QuickEntrySheet({
 
   const symbol = getCurrencySymbol(currency);
   const kindCategories = categories.filter((c) => (c.kind ?? 'expense') === kind);
-  const visibleCats = kindCategories.slice(0, kind === 'expense' ? 8 : 4);
+  const visibleCats = kindCategories;
   const noteSuggestions = getRecentNotes(categoryId);
+  const calcPreview = hasMathOperator(amountStr)
+    ? evaluateAmountExpression(amountStr)
+    : null;
+  const resolvedAmount = calcPreview ?? evaluateAmountExpression(amountStr);
 
-  const applyParsedReceipt = (rawText: string) => {
-    const parsed = parseReceiptText(rawText, locale);
+  const applyParsedReceipt = (input: string | ParsedReceipt) => {
+    const parsed = typeof input === 'string' ? parseReceiptText(input, locale) : input;
     if (parsed.amount !== null) {
       setAmountStr(
         locale === 'pt-BR'
@@ -147,6 +169,9 @@ export function QuickEntrySheet({
     }
     if (parsed.date) {
       setDate(parsed.date);
+      if (parsed.isBillDueDate && parsed.date > todayStr) {
+        setPaid(false);
+      }
     }
     if (parsed.categoryId) {
       setCategoryId(parsed.categoryId);
@@ -154,12 +179,16 @@ export function QuickEntrySheet({
     if (parsed.note) {
       setNote(parsed.note);
     }
+    if (parsed.paymentMethod) {
+      setPaymentMethod(parsed.paymentMethod);
+    }
     setScannerOpen(false);
     if (parsed.amount !== null) {
       setScanFeedback({ type: 'success', message: t.scanSuccess });
     } else {
       setScanFeedback({ type: 'warn', message: t.scanNoAmount });
     }
+    return parsed;
   };
 
   const isNative = Capacitor.isNativePlatform();
@@ -169,7 +198,7 @@ export function QuickEntrySheet({
     setScanProgress(0);
     setScanFeedback(null);
     try {
-      const { createWorker } = await import('tesseract.js');
+      const { createWorker, PSM } = await import('tesseract.js');
       const lang = getOcrLang(locale);
       const worker = await createWorker(lang, 1, {
         logger: (m) => {
@@ -178,9 +207,55 @@ export function QuickEntrySheet({
           }
         },
       });
-      const result = await worker.recognize(source);
+
+      const scoreConf = (c: 'high' | 'medium' | 'low' | undefined) =>
+        c === 'high' ? 3 : c === 'medium' ? 2 : 1;
+
+      type ScanPsm = typeof PSM.AUTO | typeof PSM.SPARSE_TEXT;
+      const passes: Array<{ mode: 'raw' | 'standard' | 'high_contrast'; psm: ScanPsm }> = [
+        { mode: 'raw', psm: PSM.AUTO },
+        { mode: 'standard', psm: PSM.AUTO },
+        { mode: 'standard', psm: PSM.SPARSE_TEXT },
+        { mode: 'high_contrast', psm: PSM.SPARSE_TEXT },
+        { mode: 'raw', psm: PSM.SPARSE_TEXT },
+      ];
+
+      const preprocessedCache = new Map<'raw' | 'standard' | 'high_contrast', string>();
+      let bestParsed: ParsedReceipt | null = null;
+      let lastPsm: ScanPsm | null = null;
+
+      for (const pass of passes) {
+        if (bestParsed && bestParsed.amount !== null && bestParsed.confidence === 'high') {
+          break;
+        }
+        if (lastPsm !== pass.psm) {
+          await worker.setParameters({ tessedit_pageseg_mode: pass.psm });
+          lastPsm = pass.psm;
+        }
+        let imgUrl = preprocessedCache.get(pass.mode);
+        if (!imgUrl) {
+          imgUrl = await preprocessReceiptImage(source, pass.mode);
+          preprocessedCache.set(pass.mode, imgUrl);
+        }
+        const res = await worker.recognize(imgUrl);
+        const text = res.data.text || '';
+        const candidate = parseReceiptText(text, locale);
+
+        if (!bestParsed) {
+          bestParsed = candidate;
+        } else if (
+          candidate.amount !== null &&
+          (bestParsed.amount === null ||
+            scoreConf(candidate.confidence) > scoreConf(bestParsed.confidence))
+        ) {
+          bestParsed = mergeParsedReceipts(candidate, bestParsed);
+        } else {
+          bestParsed = mergeParsedReceipts(bestParsed, candidate);
+        }
+      }
+
       await worker.terminate();
-      applyParsedReceipt(result.data.text || '');
+      applyParsedReceipt(bestParsed ?? parseReceiptText('', locale));
     } catch {
       setScanFeedback({ type: 'error', message: t.scanError });
     } finally {
@@ -220,6 +295,7 @@ export function QuickEntrySheet({
     }
     if (nextKind !== 'expense') {
       setAvoidable(false);
+      setInstallmentsCount(1);
     }
     setNote('');
   };
@@ -242,12 +318,16 @@ export function QuickEntrySheet({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const numeric = Number(amountStr.replace(',', '.'));
+    const numeric = evaluateAmountExpression(amountStr);
     if (!numeric || numeric <= 0 || Number.isNaN(numeric)) {
       setError(t.invalidAmount);
       amountInputRef.current?.focus();
       return;
     }
+    const finalInstallments =
+      !editingExpense && kind === 'expense' && installmentsCount > 1
+        ? installmentsCount
+        : 1;
     onSave(
       {
         amount: Math.round(numeric * 100) / 100,
@@ -257,10 +337,13 @@ export function QuickEntrySheet({
         avoidable: kind === 'expense' ? avoidable : false,
         paid: kind === 'expense' ? paid : true,
         kind,
-        recurringRuleId: editingExpense?.recurringRuleId,
+        paymentMethod,
+        recurringRuleId:
+          finalInstallments > 1 ? undefined : editingExpense?.recurringRuleId,
       },
-      repeatMonthly,
-      editingExpense?.id
+      finalInstallments > 1 ? false : repeatMonthly,
+      editingExpense?.id,
+      finalInstallments
     );
     onClose();
   };
@@ -541,8 +624,8 @@ export function QuickEntrySheet({
           </div>
         )}
 
-        {/* Step 1: Large Amount Input (auto-focused) */}
-        <div className="py-1 text-center">
+        {/* Step 1: Large Amount Input with inline calculator */}
+        <div className="py-1 text-center space-y-2">
           <div
             className="inline-flex items-baseline justify-center gap-2 border-b-2 pb-1 px-3 transition-colors border-[var(--outline)]"
             style={{ borderBottomColor: error ? 'var(--alert)' : undefined }}
@@ -557,16 +640,59 @@ export function QuickEntrySheet({
               inputMode="decimal"
               value={amountStr}
               onChange={(e) => {
-                const v = e.target.value.replace(/[^0-9.,]/g, '');
-                setAmountStr(v);
+                const val = e.target.value.replace(/[^0-9.,+\-*×÷/() ]/g, '');
+                setAmountStr(val);
                 if (error) setError('');
               }}
               placeholder={locale === 'pt-BR' ? '0,00' : '0.00'}
-              className="w-[180px] text-center bg-transparent outline-none font-display text-[36px] leading-[42px] font-bold text-[var(--text)] tabular-nums"
+              className="w-[210px] text-center bg-transparent outline-none font-display text-[34px] leading-[40px] font-bold text-[var(--text)] tabular-nums"
             />
           </div>
+
+          <div className="flex items-center justify-center gap-1.5">
+            {['+', '-', '×', '÷'].map((op) => (
+              <button
+                key={op}
+                type="button"
+                id={`sheet-calc-${op === '+' ? 'plus' : op === '-' ? 'minus' : op === '×' ? 'mul' : 'div'}`}
+                onClick={() => {
+                  setAmountStr((prev) => `${prev}${op}`);
+                  amountInputRef.current?.focus();
+                }}
+                className="w-9 h-7 rounded-lg border text-[14px] font-bold cursor-pointer active:scale-95 transition-transform"
+                style={{
+                  backgroundColor: 'var(--bg)',
+                  borderColor: 'var(--outline)',
+                  color: 'var(--text-secondary)',
+                }}
+              >
+                {op}
+              </button>
+            ))}
+            {calcPreview !== null && (
+              <button
+                type="button"
+                id="sheet-calc-apply"
+                onClick={() => {
+                  setAmountStr(
+                    locale === 'pt-BR'
+                      ? calcPreview.toFixed(2).replace('.', ',')
+                      : calcPreview.toFixed(2)
+                  );
+                }}
+                className="px-2.5 h-7 rounded-lg text-[12px] font-bold cursor-pointer tabular-nums"
+                style={{
+                  backgroundColor: 'var(--primary-soft)',
+                  color: 'var(--primary)',
+                }}
+              >
+                = {formatCurrency(calcPreview, locale, currency, true)}
+              </button>
+            )}
+          </div>
+
           {error && (
-            <p className="text-[12px] font-medium text-[var(--alert)] mt-1.5">
+            <p className="text-[12px] font-medium text-[var(--alert)] mt-1">
               {error}
             </p>
           )}
@@ -803,6 +929,93 @@ export function QuickEntrySheet({
           )}
         </div>
 
+        {/* Payment Method Pills */}
+        <div className="space-y-1.5 mb-3">
+          <span className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+            {v11.paymentMethodLabel}
+          </span>
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+            {(
+              [
+                ['pix', v11.pmPix],
+                ['debit', v11.pmDebit],
+                ['credit', v11.pmCredit],
+                ['cash', v11.pmCash],
+                ['transfer', v11.pmTransfer],
+              ] as [PaymentMethod, string][]
+            ).map(([pm, label]) => {
+              const selected = paymentMethod === pm;
+              return (
+                <button
+                  key={pm}
+                  type="button"
+                  id={`sheet-pm-${pm}`}
+                  onClick={() => setPaymentMethod(selected ? undefined : pm)}
+                  className="shrink-0 px-2.5 py-1.5 rounded-full text-[11.5px] font-semibold border cursor-pointer transition-colors"
+                  style={{
+                    backgroundColor: selected ? accentSoft : 'var(--bg)',
+                    borderColor: selected ? accentColor : 'var(--outline)',
+                    color: selected ? accentColor : 'var(--text-secondary)',
+                  }}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Installments Selector (new expenses only) */}
+        {!editingExpense && kind === 'expense' && (
+          <div className="flex items-center justify-between gap-2 mb-3 px-3 py-2 rounded-xl border" style={{ backgroundColor: 'var(--bg)', borderColor: 'var(--outline)' }}>
+            <div className="min-w-0">
+              <div className="text-[11.5px] font-semibold text-[var(--text)]">
+                {v11.installmentsLabel}
+              </div>
+              {installmentsCount > 1 && resolvedAmount !== null && (
+                <div
+                  id="sheet-installments-preview"
+                  className="text-[11px] font-medium text-[var(--primary)] tabular-nums"
+                >
+                  {v11.installmentsSummary
+                    .replace('{n}', String(installmentsCount))
+                    .replace(
+                      '{val}',
+                      formatCurrency(
+                        resolvedAmount / installmentsCount,
+                        locale,
+                        currency,
+                        true
+                      )
+                    )}
+                </div>
+              )}
+            </div>
+            <select
+              id="sheet-installments-select"
+              value={installmentsCount}
+              onChange={(e) => {
+                const n = Number(e.target.value) || 1;
+                setInstallmentsCount(n);
+                if (n > 1) setRepeatMonthly(false);
+              }}
+              className="px-2.5 py-1.5 rounded-lg border text-[12px] font-semibold outline-none cursor-pointer tabular-nums"
+              style={{
+                backgroundColor: 'var(--surface)',
+                borderColor: 'var(--outline)',
+                color: 'var(--text)',
+              }}
+            >
+              <option value={1}>{v11.singlePayment}</option>
+              {[2, 3, 4, 5, 6, 8, 10, 12, 18, 24].map((n) => (
+                <option key={n} value={n}>
+                  {n}x
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
         {/* Compact Toggles: Avoidable (expense only) & Repeat Monthly */}
         <div className={`grid gap-2 mb-5 ${kind === 'expense' ? 'grid-cols-2' : 'grid-cols-1'}`}>
           {kind === 'expense' && (
@@ -838,24 +1051,25 @@ export function QuickEntrySheet({
             <button
               type="button"
               id="sheet-toggle-recurring"
+              disabled={installmentsCount > 1}
               onClick={() => setRepeatMonthly((v) => !v)}
-              className="flex items-center gap-2 px-3 py-2.5 rounded-xl border text-left transition-all cursor-pointer"
+              className="flex items-center gap-2 px-3 py-2.5 rounded-xl border text-left transition-all cursor-pointer disabled:opacity-45"
               style={{
-                backgroundColor: repeatMonthly ? accentSoft : 'var(--bg)',
-                borderColor: repeatMonthly ? accentColor : 'var(--outline)',
+                backgroundColor: repeatMonthly && installmentsCount === 1 ? accentSoft : 'var(--bg)',
+                borderColor: repeatMonthly && installmentsCount === 1 ? accentColor : 'var(--outline)',
               }}
             >
               <Repeat
                 size={16}
                 className="shrink-0"
                 style={{
-                  color: repeatMonthly ? accentColor : 'var(--text-secondary)',
+                  color: repeatMonthly && installmentsCount === 1 ? accentColor : 'var(--text-secondary)',
                 }}
               />
               <span
                 className="text-[12px] font-medium leading-[15px]"
                 style={{
-                  color: repeatMonthly ? accentColor : 'var(--text-secondary)',
+                  color: repeatMonthly && installmentsCount === 1 ? accentColor : 'var(--text-secondary)',
                 }}
               >
                 {t.recurringToggle}

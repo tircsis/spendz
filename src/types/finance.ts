@@ -13,6 +13,7 @@ export type Theme = 'light' | 'dark';
 export type CategoryType = 'essential' | 'flexible';
 export type TransactionKind = 'expense' | 'income' | 'investment';
 export type ProfileType = 'personal' | 'business';
+export type PaymentMethod = 'pix' | 'debit' | 'credit' | 'cash' | 'transfer';
 
 export interface Profile {
   id: string;
@@ -34,6 +35,8 @@ export interface Category {
   colorDark: string;
   type: CategoryType;
   kind?: TransactionKind;
+  monthlyBudget?: number;
+  custom?: boolean;
   defaultNotesPt: string[];
   defaultNotesEn: string[];
 }
@@ -47,6 +50,10 @@ export interface Expense {
   avoidable: boolean;
   paid?: boolean; // defaults to true for backwards compatibility
   kind?: TransactionKind; // defaults to 'expense' for backwards compatibility
+  paymentMethod?: PaymentMethod;
+  installmentGroupId?: string;
+  installmentIndex?: number; // 1-based
+  installmentTotal?: number;
   recurringRuleId?: string;
   createdAt: string;
 }
@@ -59,7 +66,19 @@ export interface RecurringRule {
   note: string;
   avoidable: boolean;
   kind?: TransactionKind; // defaults to 'expense'
+  paymentMethod?: PaymentMethod;
   active: boolean;
+  createdAt: string;
+}
+
+export interface SavingsGoal {
+  id: string;
+  title: string;
+  targetAmount: number;
+  currentAmount: number;
+  deadline?: string; // YYYY-MM-DD
+  icon: string;
+  color: string;
   createdAt: string;
 }
 
@@ -77,6 +96,14 @@ export interface AppSettings {
   theme: Theme;
   monthlyLimit: number;
   onboarded: boolean;
+  privacyMode?: boolean;
+  dailyReminderEnabled?: boolean;
+  dailyReminderTime?: string; // HH:MM
+  creditCardClosingDay?: number; // 1..31
+  creditCardDueDay?: number; // 1..31
+  appLockEnabled?: boolean;
+  appLockPin?: string; // 4-digit PIN
+  appLockUseDeviceBiometric?: boolean;
 }
 
 export interface MonthlyCashflow {
@@ -88,7 +115,7 @@ export interface MonthlyCashflow {
 
 export interface SavingsAlert {
   id: string;
-  kind: 'overpace' | 'deviation' | 'ant_effect' | 'concentration';
+  kind: 'overpace' | 'deviation' | 'ant_effect' | 'concentration' | 'category_budget';
   severity: 'alert' | 'warn';
   title: string;
   body: string;
@@ -137,4 +164,43 @@ export interface AntEffectItem {
   avgTicket: number;
   annualImpact: number;
   saveHalfAnnual: number;
+}
+
+export interface SafeToSpendSummary {
+  remainingBudget: number;
+  unpaidBillsRemaining: number;
+  availableAfterBills: number;
+  daysRemaining: number;
+  perDay: number;
+  isOver: boolean;
+}
+
+export interface FinancialHealthScore {
+  total: number; // 0..100
+  grade: 'excellent' | 'good' | 'fair' | 'attention';
+  limitScore: number; // 0..35
+  savingsScore: number; // 0..25
+  billsScore: number; // 0..20
+  avoidableScore: number; // 0..20
+  tipKey: 'lower_spending' | 'invest_more' | 'pay_bills' | 'cut_avoidable' | 'keep_going';
+}
+
+export interface CategoryBudgetProgress {
+  category: Category;
+  spent: number;
+  budget: number;
+  percent: number;
+  isOver: boolean;
+  isWarn: boolean;
+}
+
+export interface CalendarDaySummary {
+  day: number;
+  dateStr: string;
+  expenseTotal: number;
+  incomeTotal: number;
+  unpaidCount: number;
+  entryCount: number;
+  isZeroSpend: boolean;
+  isPastOrToday: boolean;
 }

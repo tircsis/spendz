@@ -147,7 +147,20 @@ export const PRESET_LABELS: Record<string, Record<Locale, string>> = {
   celular: { 'pt-BR': 'Celular', 'en-US': 'Mobile Plan', 'es-ES': 'Móvil', 'fr-FR': 'Mobile', 'ja-JP': '携帯代', 'de-DE': 'Handy', 'hi-IN': 'मोबाइल', 'ar-SA': 'جوال', 'ru-RU': 'Связь' },
 };
 
+let currencyPrivacyMasked = false;
+
+export function setCurrencyPrivacyMask(masked: boolean): void {
+  currencyPrivacyMasked = masked;
+}
+
+export function isCurrencyPrivacyMasked(): boolean {
+  return currencyPrivacyMasked;
+}
+
 export function getCategoryName(cat: Category, locale: Locale): string {
+  if (cat.custom) {
+    return locale === 'pt-BR' ? cat.namePt || cat.nameEn : cat.nameEn || cat.namePt;
+  }
   return CATEGORY_NAMES[cat.id]?.[locale] ?? (locale === 'pt-BR' ? cat.namePt : cat.nameEn);
 }
 
@@ -155,7 +168,15 @@ export function getPresetLabel(preset: SpecificExpensePreset, locale: Locale): s
   return PRESET_LABELS[preset.id]?.[locale] ?? (locale === 'pt-BR' ? preset.labelPt : preset.labelEn);
 }
 
-export function formatCurrency(value: number, locale: Locale, currency: Currency): string {
+export function formatCurrency(
+  value: number,
+  locale: Locale,
+  currency: Currency,
+  reveal = false
+): string {
+  if (currencyPrivacyMasked && !reveal) {
+    return `${getCurrencySymbol(currency)} ••••`;
+  }
   const zeroDec = SUPPORTED_CURRENCIES.find((c) => c.code === currency)?.zeroDecimal;
   const minFrac = zeroDec ? 0 : Math.abs(value) % 1 === 0 ? 0 : 2;
   const maxFrac = zeroDec ? 0 : 2;
@@ -172,7 +193,15 @@ export function formatCurrency(value: number, locale: Locale, currency: Currency
   }
 }
 
-export function formatCurrencyFull(value: number, locale: Locale, currency: Currency): string {
+export function formatCurrencyFull(
+  value: number,
+  locale: Locale,
+  currency: Currency,
+  reveal = false
+): string {
+  if (currencyPrivacyMasked && !reveal) {
+    return `${getCurrencySymbol(currency)} ••••`;
+  }
   const zeroDec = SUPPORTED_CURRENCIES.find((c) => c.code === currency)?.zeroDecimal;
   const minFrac = zeroDec ? 0 : 2;
   try {

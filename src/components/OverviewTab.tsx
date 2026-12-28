@@ -9,15 +9,20 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Eye,
+  EyeOff,
   Flame,
   Lightbulb,
   Moon,
   Repeat,
+  ShieldCheck,
   Sun,
+  Target,
   User,
 } from 'lucide-react';
 import {
   computeMonthlyCashflow,
+  computeSafeToSpend,
   computeSavingsAlerts,
   computeTopExpense,
   filterExpensesByMonth,
@@ -32,12 +37,14 @@ import {
   STRINGS,
   toDateStr,
 } from '../lib/i18n';
+import { getV11Strings } from '../lib/v11Strings';
 import type {
   Category,
   Currency,
   Expense,
   Locale,
   Profile,
+  SavingsGoal,
   Theme,
 } from '../types/finance';
 import { CategoryIcon } from './CategoryIcon';
@@ -48,12 +55,16 @@ interface OverviewTabProps {
   currency: Currency;
   theme: Theme;
   monthlyLimit: number;
+  privacyMode: boolean;
   selectedMonth: string;
   activeProfile: Profile;
   categories: Category[];
   expenses: Expense[];
+  goals: SavingsGoal[];
   onChangeMonth: (monthKey: string) => void;
   onToggleTheme: () => void;
+  onTogglePrivacy: () => void;
+  onOpenGoals: () => void;
   onSeeAll: () => void;
   onOpenSettings: () => void;
   onOpenProfiles: () => void;
@@ -67,12 +78,16 @@ export function OverviewTab({
   currency,
   theme,
   monthlyLimit,
+  privacyMode,
   selectedMonth,
   activeProfile,
   categories,
   expenses,
+  goals,
   onChangeMonth,
   onToggleTheme,
+  onTogglePrivacy,
+  onOpenGoals,
   onSeeAll,
   onOpenSettings,
   onOpenProfiles,
@@ -81,6 +96,7 @@ export function OverviewTab({
   onInspectCategory,
 }: OverviewTabProps) {
   const t = STRINGS[locale];
+  const v = getV11Strings(locale);
   const todayStr = toDateStr(new Date());
   const monthEntries = filterExpensesByMonth(expenses, selectedMonth).sort(
     (a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt)
@@ -89,6 +105,7 @@ export function OverviewTab({
     .filter((e) => getEntryKind(e) === 'expense' && e.paid === false)
     .sort((a, b) => a.date.localeCompare(b.date));
   const cashflow = computeMonthlyCashflow(expenses, selectedMonth);
+  const safeToSpend = computeSafeToSpend(expenses, selectedMonth, monthlyLimit);
   const totalSpent = cashflow.expenses;
   const catMap = new Map(categories.map((c) => [c.id, c]));
 
@@ -142,6 +159,20 @@ export function OverviewTab({
               {activeProfile.name}
             </span>
             <ChevronDown size={13} className="text-[var(--text-secondary)] shrink-0" />
+          </button>
+          <button
+            type="button"
+            id="overview-privacy-toggle"
+            onClick={onTogglePrivacy}
+            aria-label={privacyMode ? v.showValues : v.hideValues}
+            className="w-9 h-9 rounded-full border flex items-center justify-center transition-colors cursor-pointer shrink-0"
+            style={{
+              backgroundColor: privacyMode ? 'var(--primary-soft)' : 'var(--surface)',
+              borderColor: privacyMode ? 'var(--primary)' : 'var(--outline)',
+              color: privacyMode ? 'var(--primary)' : 'var(--text-secondary)',
+            }}
+          >
+            {privacyMode ? <EyeOff size={17} /> : <Eye size={17} />}
           </button>
           <button
             type="button"
@@ -297,6 +328,39 @@ export function OverviewTab({
                 )}
               </span>
             </div>
+
+            {safeToSpend && (
+              <div
+                id="overview-safe-to-spend"
+                className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-[12px] tabular-nums"
+                style={{
+                  backgroundColor: safeToSpend.isOver
+                    ? 'var(--alert-soft)'
+                    : 'var(--primary-soft)',
+                  borderColor: safeToSpend.isOver
+                    ? 'var(--alert)'
+                    : 'transparent',
+                  color: safeToSpend.isOver ? 'var(--alert)' : 'var(--primary)',
+                }}
+              >
+                <span className="font-semibold flex items-center gap-1.5 min-w-0">
+                  <ShieldCheck size={14} className="shrink-0" />
+                  <span className="truncate">
+                    {safeToSpend.isOver
+                      ? v.safeToSpendOver
+                      : v.safeToSpendLabel}
+                  </span>
+                </span>
+                <span className="font-bold shrink-0">
+                  {safeToSpend.isOver
+                    ? formatCurrency(Math.abs(safeToSpend.availableAfterBills), locale, currency)
+                    : `${formatCurrency(safeToSpend.perDay, locale, currency)}${v.safeToSpendPerDay}`}
+                  <span className="font-medium opacity-80 ms-1">
+                    · {safeToSpend.daysRemaining}d
+                  </span>
+                </span>
+              </div>
+            )}
           </div>
         ) : (
           <div className="flex items-center justify-between text-[12px]">
@@ -533,6 +597,67 @@ export function OverviewTab({
         </section>
       )}
 
+      {/* Block 3.5: Savings Goals (Cofrinhos) */}
+      <section className="econiq-card p-4 space-y-2.5">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Target size={16} className="text-[var(--primary)]" />
+            <h2 className="text-[15px] leading-[20px] font-semibold text-[var(--text)]">
+              {v.goalsTitle}
+            </h2>
+          </div>
+          <button
+            type="button"
+            id="overview-open-goals"
+            onClick={onOpenGoals}
+            className="inline-flex items-center gap-1 text-[12px] font-semibold text-[var(--primary)] cursor-pointer"
+          >
+            <span>{goals.length > 0 ? t.seeAll : v.newGoal}</span>
+            <ArrowRight size={13} />
+          </button>
+        </div>
+
+        {goals.length === 0 ? (
+          <p className="text-[12px] text-[var(--text-secondary)]">
+            {v.noGoals}
+          </p>
+        ) : (
+          <div className="space-y-2.5">
+            {goals.slice(0, 2).map((g) => {
+              const pct =
+                g.targetAmount > 0
+                  ? Math.min(100, Math.round((g.currentAmount / g.targetAmount) * 100))
+                  : 0;
+              return (
+                <button
+                  key={g.id}
+                  type="button"
+                  onClick={onOpenGoals}
+                  className="w-full text-left space-y-1.5 cursor-pointer hover:opacity-85 transition-opacity"
+                >
+                  <div className="flex items-center justify-between text-[12.5px] gap-2">
+                    <span className="font-semibold text-[var(--text)] truncate">
+                      {g.title}
+                    </span>
+                    <span className="text-[var(--text-secondary)] tabular-nums shrink-0">
+                      <strong style={{ color: g.color }}>{pct}%</strong> ·{' '}
+                      {formatCurrency(g.currentAmount, locale, currency)} /{' '}
+                      {formatCurrency(g.targetAmount, locale, currency)}
+                    </span>
+                  </div>
+                  <div className="h-2 rounded-full bg-[var(--bg)] overflow-hidden">
+                    <div
+                      className="h-full rounded-full transition-all"
+                      style={{ width: `${pct}%`, backgroundColor: g.color }}
+                    />
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
       {/* Block 4: Recent Entries (compact list of 5) */}
       <section className="econiq-card p-4 space-y-2">
         <div className="flex items-center justify-between mb-1">
@@ -567,6 +692,18 @@ export function OverviewTab({
               const cat = catMap.get(entry.categoryId);
               const kind = getEntryKind(entry);
               const isUnpaid = kind === 'expense' && entry.paid === false;
+              const pmLabel =
+                entry.paymentMethod === 'pix'
+                  ? v.pmPix
+                  : entry.paymentMethod === 'debit'
+                  ? v.pmDebit
+                  : entry.paymentMethod === 'credit'
+                  ? v.pmCredit
+                  : entry.paymentMethod === 'cash'
+                  ? v.pmCash
+                  : entry.paymentMethod === 'transfer'
+                  ? v.pmTransfer
+                  : null;
               const catColor = cat
                 ? theme === 'dark'
                   ? cat.colorDark
@@ -601,6 +738,17 @@ export function OverviewTab({
                             {entry.note ||
                               (cat ? getCategoryName(cat, locale) : '')}
                           </span>
+                          {entry.installmentTotal && entry.installmentTotal > 1 && (
+                            <span
+                              className="px-1.5 py-0.5 rounded-full text-[9.5px] font-semibold shrink-0 tabular-nums"
+                              style={{
+                                backgroundColor: 'var(--bg)',
+                                color: 'var(--text-secondary)',
+                              }}
+                            >
+                              {entry.installmentIndex ?? 1}/{entry.installmentTotal}
+                            </span>
+                          )}
                           {isUnpaid && (
                             <span
                               className="px-1.5 py-0.5 rounded-full text-[9.5px] font-semibold shrink-0"
@@ -622,6 +770,7 @@ export function OverviewTab({
                         <div className="text-[12px] text-[var(--text-secondary)]">
                           {cat ? getCategoryName(cat, locale) : ''} •{' '}
                           {formatDayHeading(entry.date, locale)}
+                          {pmLabel ? ` • ${pmLabel}` : ''}
                         </div>
                       </div>
                     </div>
