@@ -11,6 +11,7 @@ import {
   User,
   X,
 } from 'lucide-react';
+import { pickBackupTextFile, type FileExportResult } from '../lib/fileBackup';
 import {
   formatCurrency,
   getCategoryName,
@@ -41,8 +42,8 @@ interface SettingsModalProps {
   onUpdateCategory: (id: string, patch: Partial<Category>) => void;
   onToggleRecurringRule: (id: string) => void;
   onDeleteRecurringRule: (id: string) => void;
-  onExportCsv: () => void;
-  onExportJson: () => void;
+  onExportCsv: () => Promise<FileExportResult>;
+  onExportJson: () => Promise<FileExportResult>;
   onImportJson: (text: string) => boolean;
   onResetDemo: () => void;
   onClearAll: () => void;
@@ -90,13 +91,45 @@ export function SettingsModal({
     onUpdateSettings({ monthlyLimit: val });
   };
 
+  const handleExportCsv = async () => {
+    const res = await onExportCsv();
+    if (res === 'saved') flash(t.csvExported);
+    else if (res === 'error') flash(t.exportError);
+  };
+
+  const handleExportJson = async () => {
+    const res = await onExportJson();
+    if (res === 'saved') flash(t.backupExported);
+    else if (res === 'error') flash(t.exportError);
+  };
+
+  const handleImportClick = async () => {
+    try {
+      const nativeRes = await pickBackupTextFile();
+      if (nativeRes !== null) {
+        if (nativeRes.cancelled || nativeRes.content === undefined) return;
+        const ok = onImportJson(nativeRes.content);
+        flash(ok ? t.backupImported : t.backupError);
+        return;
+      }
+      fileRef.current?.click();
+    } catch {
+      flash(t.backupError);
+    }
+  };
+
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const text = await file.text();
-    const ok = onImportJson(text);
-    flash(ok ? t.backupImported : t.backupError);
-    e.target.value = '';
+    try {
+      const text = await file.text();
+      const ok = onImportJson(text);
+      flash(ok ? t.backupImported : t.backupError);
+    } catch {
+      flash(t.backupError);
+    } finally {
+      e.target.value = '';
+    }
   };
 
   return (
@@ -138,7 +171,9 @@ export function SettingsModal({
 
         {feedback && (
           <div
-            className="px-3.5 py-2 rounded-xl text-[12px] font-semibold text-center"
+            id="settings-feedback"
+            role="status"
+            className="sticky top-0 z-10 px-3.5 py-2.5 rounded-xl text-[12px] font-semibold text-center shadow-sm"
             style={{
               backgroundColor: 'var(--primary-soft)',
               color: 'var(--primary)',
@@ -470,7 +505,7 @@ export function SettingsModal({
             <button
               type="button"
               id="settings-export-csv"
-              onClick={onExportCsv}
+              onClick={() => void handleExportCsv()}
               className="py-2.5 px-3 rounded-xl border text-[12px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
               style={{
                 backgroundColor: 'var(--bg)',
@@ -484,7 +519,7 @@ export function SettingsModal({
             <button
               type="button"
               id="settings-export-json"
-              onClick={onExportJson}
+              onClick={() => void handleExportJson()}
               className="py-2.5 px-3 rounded-xl border text-[12px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
               style={{
                 backgroundColor: 'var(--bg)',
@@ -497,7 +532,8 @@ export function SettingsModal({
             </button>
             <button
               type="button"
-              onClick={() => fileRef.current?.click()}
+              id="settings-import-json"
+              onClick={() => void handleImportClick()}
               className="py-2.5 px-3 rounded-xl border text-[12px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
               style={{
                 backgroundColor: 'var(--bg)',
@@ -527,9 +563,10 @@ export function SettingsModal({
           </div>
           <input
             ref={fileRef}
+            id="settings-import-input"
             type="file"
-            accept="application/json"
-            onChange={handleFileChange}
+            accept=".json,application/json,text/plain,*/*"
+            onChange={(e) => void handleFileChange(e)}
             className="hidden"
           />
           <button

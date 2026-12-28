@@ -436,6 +436,9 @@ export interface TranslationDict {
   clearAll: string;
   backupImported: string;
   backupError: string;
+  csvExported: string;
+  backupExported: string;
+  exportError: string;
   demoLoaded: string;
   confirmClear: string;
   close: string;

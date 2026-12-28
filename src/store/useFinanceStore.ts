@@ -5,7 +5,14 @@ import {
   DEFAULT_RECURRING_RULES,
   DEFAULT_SETTINGS,
 } from '../data/defaults';
-import { detectInitialLocale, getMonthKey, isRtlLocale, STRINGS } from '../lib/i18n';
+import { exportTextFile, type FileExportResult } from '../lib/fileBackup';
+import {
+  detectInitialLocale,
+  getCategoryName,
+  getMonthKey,
+  isRtlLocale,
+  STRINGS,
+} from '../lib/i18n';
 import { cancelBillReminder, scheduleBillReminder } from '../lib/notifications';
 import { materializeRecurringForMonth } from '../lib/recurringEngine';
 import type {
@@ -427,71 +434,209 @@ export function useFinanceStore() {
     [state.categories, state.expenses, state.settings.locale]
   );
 
-  const exportCsv = useCallback(() => {
-    const header = ['date', 'type', 'category', 'note', 'amount', 'avoidable', 'recurring'];
+  const slugifyProfileName = (name: string | undefined): string => {
+    const cleaned = (name || 'spendz')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+    return cleaned || 'spendz';
+  };
+
+  const exportCsv = useCallback(async (): Promise<FileExportResult> => {
+    const header = [
+      'date',
+      'type',
+      'category',
+      'note',
+      'amount',
+      'paid',
+      'avoidable',
+      'recurring',
+    ];
     const catMap = new Map(state.categories.map((c) => [c.id, c]));
     const rows = [...state.expenses]
       .sort((a, b) => b.date.localeCompare(a.date))
       .map((e) => {
         const cat = catMap.get(e.categoryId);
         const catName = cat
-          ? state.settings.locale === 'pt-BR'
-            ? cat.namePt
-            : cat.nameEn
+          ? getCategoryName(cat, state.settings.locale)
           : e.categoryId;
+        const safeCat = `"${catName.replace(/"/g, '""')}"`;
         const safeNote = `"${(e.note || '').replace(/"/g, '""')}"`;
+        const paidLabel =
+          (e.kind ?? 'expense') === 'expense'
+            ? (e.paid ?? true)
+              ? 'yes'
+              : 'no'
+            : 'n/a';
         return [
           e.date,
           e.kind ?? 'expense',
-          `"${catName}"`,
+          safeCat,
           safeNote,
           e.amount.toFixed(2),
+          paidLabel,
           e.avoidable ? 'yes' : 'no',
           e.recurringRuleId ? 'yes' : 'no',
         ].join(',');
       });
-    const csv = [header.join(','), ...rows].join('\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    const slug = (activeProfile?.name || 'econiq').toLowerCase().replace(/\s+/g, '-');
-    a.download = `econiq-${slug}-${selectedMonth}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-  }, [state.categories, state.expenses, state.settings.locale, selectedMonth, activeProfile?.name]);
+    // Prepend UTF-8 BOM so Excel / Google Sheets preserve accents cleanly
+    const csv = '\uFEFF' + [header.join(','), ...rows].join('\n');
+    const slug = slugifyProfileName(activeProfile?.name);
+    return exportTextFile({
+      filename: `spendz-${slug}-${selectedMonth}.csv`,
+      mimeType: 'text/csv;charset=utf-8',
+      content: csv,
+    });
+  }, [
+    state.categories,
+    state.expenses,
+    state.settings.locale,
+    selectedMonth,
+    activeProfile?.name,
+  ]);
 
-  const exportJsonBackup = useCallback(() => {
-    const payload = JSON.stringify({ profile: activeProfile, ...state }, null, 2);
-    const blob = new Blob([payload], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    const slug = (activeProfile?.name || 'econiq').toLowerCase().replace(/\s+/g, '-');
-    a.download = `econiq-backup-${slug}-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-  }, [state, activeProfile]);
+  const exportJsonBackup = useCallback(async (): Promise<FileExportResult> => {
+    const profilesData: Record<string, PersistedState> = {};
+    for (const profile of registry.profiles) {
+      if (profile.id === registry.activeProfileId) {
+        profilesData[profile.id] = state;
+      } else {
+        profilesData[profile.id] = loadProfileData(profile.id);
+      }
+    }
 
-  const importJsonBackup = useCallback((jsonText: string): boolean => {
-    try {
-      const parsed = JSON.parse(jsonText) as Partial<PersistedState>;
-      if (!parsed || !Array.isArray(parsed.expenses) || !parsed.settings) {
+    const payload = JSON.stringify(
+      {
+        backupVersion: 2,
+        exportedAt: new Date().toISOString(),
+        // Top-level active profile fields kept for backward compatibility
+        profile: activeProfile,
+        ...state,
+        // Full multi-profile snapshot
+        allProfiles: registry.profiles,
+        activeProfileId: registry.activeProfileId,
+        profilesData,
+      },
+      null,
+      2
+    );
+
+    const slug = slugifyProfileName(activeProfile?.name);
+    return exportTextFile({
+      filename: `spendz-backup-${slug}-${new Date().toISOString().slice(0, 10)}.json`,
+      mimeType: 'application/json',
+      content: payload,
+    });
+  }, [state, activeProfile, registry.profiles, registry.activeProfileId]);
+
+  const importJsonBackup = useCallback(
+    (jsonText: string): boolean => {
+      try {
+        const cleaned = jsonText.replace(/^\uFEFF/, '').trim();
+        const parsed = JSON.parse(cleaned) as Partial<PersistedState> & {
+          backupVersion?: number;
+          allProfiles?: Profile[];
+          activeProfileId?: string | null;
+          profilesData?: Record<string, Partial<PersistedState>>;
+        };
+        if (!parsed || typeof parsed !== 'object') {
+          return false;
+        }
+
+        const normalizeExpenses = (list: unknown[]): Expense[] =>
+          list
+            .filter(
+              (item): item is Expense =>
+                Boolean(item) &&
+                typeof item === 'object' &&
+                typeof (item as Expense).amount === 'number' &&
+                typeof (item as Expense).date === 'string'
+            )
+            .map((e) => ({
+              ...e,
+              paid: e.paid ?? true,
+              avoidable: Boolean(e.avoidable),
+              note: typeof e.note === 'string' ? e.note : '',
+            }));
+
+        // Multi-profile v2 backup
+        if (
+          Array.isArray(parsed.allProfiles) &&
+          parsed.allProfiles.length > 0 &&
+          parsed.profilesData &&
+          typeof parsed.profilesData === 'object'
+        ) {
+          const validProfiles = parsed.allProfiles.filter(
+            (p): p is Profile =>
+              Boolean(p) && typeof p.id === 'string' && typeof p.name === 'string'
+          );
+          if (validProfiles.length > 0) {
+            const nextDataMap: Record<string, PersistedState> = {};
+            for (const p of validProfiles) {
+              const rawData = parsed.profilesData[p.id];
+              const normalized: PersistedState = {
+                settings: {
+                  ...DEFAULT_SETTINGS,
+                  ...(rawData?.settings ?? parsed.settings ?? state.settings),
+                  onboarded: true,
+                },
+                categories: mergeWithDefaultCategories(
+                  rawData?.categories ?? parsed.categories
+                ),
+                expenses: Array.isArray(rawData?.expenses)
+                  ? normalizeExpenses(rawData.expenses)
+                  : [],
+                recurringRules: Array.isArray(rawData?.recurringRules)
+                  ? rawData.recurringRules
+                  : [],
+              };
+              nextDataMap[p.id] = normalized;
+              saveProfileData(p.id, normalized);
+            }
+            const nextActiveId =
+              parsed.activeProfileId &&
+              validProfiles.some((p) => p.id === parsed.activeProfileId)
+                ? parsed.activeProfileId
+                : validProfiles[0].id;
+            setRegistry({
+              profiles: validProfiles,
+              activeProfileId: nextActiveId,
+            });
+            setState(nextDataMap[nextActiveId]);
+            return true;
+          }
+        }
+
+        // Legacy / single-profile backup
+        if (!Array.isArray(parsed.expenses)) {
+          return false;
+        }
+        const nextState: PersistedState = {
+          settings: {
+            ...DEFAULT_SETTINGS,
+            ...(parsed.settings ?? state.settings),
+            onboarded: true,
+          },
+          categories: mergeWithDefaultCategories(parsed.categories),
+          expenses: normalizeExpenses(parsed.expenses),
+          recurringRules: Array.isArray(parsed.recurringRules)
+            ? parsed.recurringRules
+            : [],
+        };
+        setState(nextState);
+        if (registry.activeProfileId) {
+          saveProfileData(registry.activeProfileId, nextState);
+        }
+        return true;
+      } catch {
         return false;
       }
-      setState({
-        settings: { ...DEFAULT_SETTINGS, ...parsed.settings, onboarded: true },
-        categories: mergeWithDefaultCategories(parsed.categories),
-        expenses: parsed.expenses,
-        recurringRules: Array.isArray(parsed.recurringRules)
-          ? parsed.recurringRules
-          : [],
-      });
-      return true;
-    } catch {
-      return false;
-    }
-  }, []);
+    },
+    [state.settings, registry.activeProfileId]
+  );
 
   const resetDemoData = useCallback(() => {
     setState((prev) => ({
