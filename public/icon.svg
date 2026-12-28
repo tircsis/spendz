@@ -1,4 +1,15 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="goldFront" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFE066" />
+      <stop offset="55%" stop-color="#FFD43B" />
+      <stop offset="100%" stop-color="#F59F00" />
+    </linearGradient>
+    <linearGradient id="goldSide" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#D97706" />
+      <stop offset="100%" stop-color="#92400E" />
+    </linearGradient>
+  </defs>
   <rect width="128" height="128" rx="30" fill="#0C2920"/>
   <!-- Donut ring leaving a gap in the top-right quadrant (approx -85 deg to -5 deg) -->
   <path
@@ -14,4 +25,8 @@
     stroke-width="18"
     stroke-linecap="round"
   />
+  <!-- 3D extruded shadow + golden-yellow dollar symbol -->
+  <text x="66.2" y="83.4" text-anchor="middle" font-family="Plus Jakarta Sans, Inter, Arial, sans-serif" font-weight="800" font-size="54" fill="#061712" opacity="0.55">$</text>
+  <text x="65.2" y="82.2" text-anchor="middle" font-family="Plus Jakarta Sans, Inter, Arial, sans-serif" font-weight="800" font-size="54" fill="url(#goldSide)">$</text>
+  <text x="63.6" y="80.8" text-anchor="middle" font-family="Plus Jakarta Sans, Inter, Arial, sans-serif" font-weight="800" font-size="54" fill="url(#goldFront)">$</text>
 </svg>
