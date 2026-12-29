@@ -10,6 +10,7 @@ import { OnboardingScreen } from './components/OnboardingScreen';
 import { OverviewTab } from './components/OverviewTab';
 import { ProfileSwitcherModal } from './components/ProfileSwitcherModal';
 import { QuickEntrySheet } from './components/QuickEntrySheet';
+import { ReportBuilderModal } from './components/ReportBuilderModal';
 import { SettingsModal } from './components/SettingsModal';
 import { initAds, trackExpenseSavedForAd } from './lib/ads';
 import { useFinanceStore } from './store/useFinanceStore';
@@ -24,6 +25,7 @@ export function App() {
   const [profilesOpen, setProfilesOpen] = useState(false);
   const [goalsOpen, setGoalsOpen] = useState(false);
   const [catManagerOpen, setCatManagerOpen] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
   const [creatingProfile, setCreatingProfile] = useState(false);
   const [inspectCatId, setInspectCatId] = useState<string | null>(null);
   const [unlocked, setUnlocked] = useState(false);
@@ -151,6 +153,7 @@ export function App() {
             onChangeMonth={store.setSelectedMonth}
             onEditExpense={openEditExpense}
             onOpenCategoryManager={() => setCatManagerOpen(true)}
+            onOpenReport={() => setReportOpen(true)}
           />
         )}
 
@@ -167,6 +170,7 @@ export function App() {
             onTogglePaid={store.toggleExpensePaid}
             onDeleteExpense={store.deleteExpense}
             onOpenSettings={() => setSettingsOpen(true)}
+            onOpenReport={() => setReportOpen(true)}
           />
         )}
       </main>
@@ -235,6 +239,18 @@ export function App() {
         onDeleteCategory={store.deleteCategory}
       />
 
+      <ReportBuilderModal
+        open={reportOpen}
+        profile={store.activeProfile}
+        locale={store.settings.locale}
+        currency={store.settings.currency}
+        monthlyLimit={store.settings.monthlyLimit}
+        initialMonthKey={store.selectedMonth}
+        categories={store.categories}
+        expenses={store.expenses}
+        onClose={() => setReportOpen(false)}
+      />
+
       <SettingsModal
         open={settingsOpen}
         activeProfile={store.activeProfile}
@@ -250,6 +266,10 @@ export function App() {
         onOpenCategoryManager={() => {
           setSettingsOpen(false);
           setCatManagerOpen(true);
+        }}
+        onOpenReport={() => {
+          setSettingsOpen(false);
+          setReportOpen(true);
         }}
         onUpdateSettings={(patch) => {
           if (patch.appLockEnabled !== undefined || patch.appLockPin !== undefined) {

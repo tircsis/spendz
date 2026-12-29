@@ -8,6 +8,7 @@ import {
   ChevronRight,
   List,
   Pencil,
+  Printer,
   Repeat,
   Search,
   Settings,
@@ -50,6 +51,7 @@ interface HistoryTabProps {
   onTogglePaid: (id: string) => void;
   onDeleteExpense: (id: string) => void;
   onOpenSettings: () => void;
+  onOpenReport: () => void;
 }
 
 function formatShortDate(dateStr: string, showYear = false): string {
@@ -70,6 +72,7 @@ export function HistoryTab({
   onTogglePaid,
   onDeleteExpense,
   onOpenSettings,
+  onOpenReport,
 }: HistoryTabProps) {
   const t = STRINGS[locale];
   const v = getV11Strings(locale);
@@ -378,6 +381,20 @@ export function HistoryTab({
               <span>{v.viewCalendar}</span>
             </button>
           </div>
+          <button
+            type="button"
+            id="history-export-pdf"
+            onClick={onOpenReport}
+            aria-label={v.exportPdf}
+            className="w-9 h-9 rounded-full border flex items-center justify-center transition-colors cursor-pointer"
+            style={{
+              backgroundColor: 'var(--surface)',
+              borderColor: 'var(--outline)',
+              color: 'var(--primary)',
+            }}
+          >
+            <Printer size={17} />
+          </button>
           <button
             type="button"
             id="history-settings-btn"

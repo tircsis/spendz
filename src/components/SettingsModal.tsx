@@ -26,7 +26,6 @@ import {
   SUPPORTED_CURRENCIES,
   SUPPORTED_LOCALES,
 } from '../lib/i18n';
-import { exportMonthlyPdfReport } from '../lib/pdfReport';
 import { parseBankStatement, type ImportedTransaction } from '../lib/statementImporter';
 import { getV11Strings } from '../lib/v11Strings';
 import type {
@@ -49,6 +48,7 @@ interface SettingsModalProps {
   onClose: () => void;
   onOpenProfiles: () => void;
   onOpenCategoryManager: () => void;
+  onOpenReport: () => void;
   onUpdateSettings: (patch: Partial<AppSettings>) => void;
   onUpdateCategory: (id: string, patch: Partial<Category>) => void;
   onToggleRecurringRule: (id: string) => void;
@@ -66,11 +66,11 @@ export function SettingsModal({
   activeProfile,
   settings,
   categories,
-  expenses,
   recurringRules,
   onClose,
   onOpenProfiles,
   onOpenCategoryManager,
+  onOpenReport,
   onUpdateSettings,
   onToggleRecurringRule,
   onDeleteRecurringRule,
@@ -156,18 +156,8 @@ export function SettingsModal({
     }
   };
 
-  const handleExportPdf = async () => {
-    const monthKey = new Date().toISOString().slice(0, 7);
-    const ok = await exportMonthlyPdfReport({
-      profile: activeProfile,
-      locale: settings.locale,
-      currency: settings.currency,
-      monthKey,
-      monthlyLimit: settings.monthlyLimit,
-      categories,
-      expenses,
-    });
-    flash(ok ? v.pdfOpened : t.exportError);
+  const handleExportPdf = () => {
+    onOpenReport();
   };
 
   const handleExportCsv = async () => {

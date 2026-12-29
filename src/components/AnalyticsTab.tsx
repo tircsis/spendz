@@ -28,7 +28,6 @@ import {
   shiftMonth,
   STRINGS,
 } from '../lib/i18n';
-import { exportMonthlyPdfReport } from '../lib/pdfReport';
 import { getV11Strings } from '../lib/v11Strings';
 import type {
   AnalyticsPeriod,
@@ -57,6 +56,7 @@ interface AnalyticsTabProps {
   onChangeMonth: (monthKey: string) => void;
   onEditExpense: (expense: Expense) => void;
   onOpenCategoryManager: () => void;
+  onOpenReport: () => void;
 }
 
 export function AnalyticsTab({
@@ -65,7 +65,6 @@ export function AnalyticsTab({
   theme,
   monthlyLimit,
   selectedMonth,
-  activeProfile,
   categories,
   expenses,
   goals,
@@ -73,6 +72,7 @@ export function AnalyticsTab({
   onChangeMonth,
   onEditExpense,
   onOpenCategoryManager,
+  onOpenReport,
 }: AnalyticsTabProps) {
   const t = STRINGS[locale];
   const v = getV11Strings(locale);
@@ -276,17 +276,7 @@ export function AnalyticsTab({
           <button
             type="button"
             id="analytics-export-pdf"
-            onClick={() =>
-              void exportMonthlyPdfReport({
-                profile: activeProfile,
-                locale,
-                currency,
-                monthKey: selectedMonth,
-                monthlyLimit,
-                categories,
-                expenses,
-              })
-            }
+            onClick={onOpenReport}
             aria-label={v.exportPdf}
             className="h-8 px-2.5 rounded-full border flex items-center gap-1 text-[11px] font-semibold cursor-pointer"
             style={{

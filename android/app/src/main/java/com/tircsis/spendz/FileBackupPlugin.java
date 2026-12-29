@@ -223,10 +223,14 @@ public class FileBackupPlugin extends Plugin {
                         try {
                             PrintManager pm = (PrintManager) activity.getSystemService(Context.PRINT_SERVICE);
                             if (pm != null) {
+                                PrintAttributes attrs = new PrintAttributes.Builder()
+                                    .setMediaSize(PrintAttributes.MediaSize.ISO_A4)
+                                    .setColorMode(PrintAttributes.COLOR_MODE_COLOR)
+                                    .build();
                                 pm.print(
                                     title,
                                     view.createPrintDocumentAdapter(title),
-                                    new PrintAttributes.Builder().build()
+                                    attrs
                                 );
                             }
                             JSObject ret = new JSObject();
