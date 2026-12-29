@@ -83,12 +83,13 @@ export function App() {
     data: Omit<Expense, 'id' | 'createdAt'>,
     repeatMonthly: boolean,
     editId?: string,
-    installmentsCount = 1
+    installmentsCount = 1,
+    repeatCount?: number
   ) => {
     if (editId) {
       store.updateExpense(editId, data);
     } else {
-      store.addExpense(data, repeatMonthly, installmentsCount);
+      store.addExpense(data, repeatMonthly, installmentsCount, repeatCount);
       void trackExpenseSavedForAd();
     }
   };
@@ -194,6 +195,7 @@ export function App() {
         locale={store.settings.locale}
         currency={store.settings.currency}
         theme={store.settings.theme}
+        selectedMonth={store.selectedMonth}
         categories={store.categories}
         editingExpense={editingExpense}
         getRecentNotes={store.getRecentNotesForCategory}

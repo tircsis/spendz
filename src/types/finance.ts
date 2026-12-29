@@ -68,6 +68,8 @@ export interface RecurringRule {
   kind?: TransactionKind; // defaults to 'expense'
   paymentMethod?: PaymentMethod;
   active: boolean;
+  startMonthKey?: string; // YYYY-MM (never materialize before this month)
+  repeatCount?: number; // total occurrences including start month; undefined = unlimited
   createdAt: string;
 }
 
@@ -123,6 +125,16 @@ export interface SavingsAlert {
   categoryId?: string;
 }
 
+export interface TopOtherItem {
+  sliceKey: string; // 'other' or 'other:<normalizedNote>'
+  label: string; // empty string if unspecified
+  amount: number;
+  percent: number;
+  colorLight: string;
+  colorDark: string;
+  count: number;
+}
+
 export interface TopExpenseSummary {
   category: Category;
   amount: number;
@@ -130,6 +142,7 @@ export interface TopExpenseSummary {
   previousMonthAmount: number;
   deltaPercent: number | null; // null if no prev month data
   count: number;
+  otherBreakdown?: TopOtherItem[];
 }
 
 export interface DonutSlice {

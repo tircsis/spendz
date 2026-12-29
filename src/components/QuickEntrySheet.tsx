@@ -24,10 +24,14 @@ const ReceiptCamera = registerPlugin<ReceiptCameraPlugin>('ReceiptCamera');
 import { evaluateAmountExpression, hasMathOperator } from '../lib/calculator';
 import {
   formatCurrency,
+  formatMonthLabel,
   getCategoryName,
   getCurrencySymbol,
+  getDaysInMonth,
+  getMonthKey,
   getOcrLang,
   getPresetLabel,
+  shiftMonth,
   STRINGS,
   toDateStr,
 } from '../lib/i18n';
@@ -39,6 +43,7 @@ import {
 } from '../lib/receiptParser';
 import { preprocessReceiptImage } from '../lib/receiptPreprocess';
 import { getV11Strings } from '../lib/v11Strings';
+import { getV12Strings } from '../lib/v12Strings';
 import type {
   Category,
   Currency,
@@ -55,6 +60,7 @@ interface QuickEntrySheetProps {
   locale: Locale;
   currency: Currency;
   theme: Theme;
+  selectedMonth: string;
   categories: Category[];
   editingExpense: Expense | null;
   getRecentNotes: (categoryId: string) => string[];
@@ -63,7 +69,8 @@ interface QuickEntrySheetProps {
     data: Omit<Expense, 'id' | 'createdAt'>,
     repeatMonthly: boolean,
     editId?: string,
-    installmentsCount?: number
+    installmentsCount?: number,
+    repeatCount?: number
   ) => void;
   onDelete?: (id: string) => void;
 }
@@ -73,6 +80,7 @@ export function QuickEntrySheet({
   locale,
   currency,
   theme,
+  selectedMonth,
   categories,
   editingExpense,
   getRecentNotes,
@@ -82,25 +90,34 @@ export function QuickEntrySheet({
 }: QuickEntrySheetProps) {
   const t = STRINGS[locale];
   const v11 = getV11Strings(locale);
+  const v12 = getV12Strings(locale);
   const amountInputRef = useRef<HTMLInputElement>(null);
   const dateInputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const todayStr = toDateStr(new Date());
+  const now = new Date();
+  const todayStr = toDateStr(now);
+  const currentMonthKey = getMonthKey(now);
   const yestDate = new Date();
   yestDate.setDate(yestDate.getDate() - 1);
   const yesterdayStr = toDateStr(yestDate);
 
+  const defaultDateForMonth =
+    selectedMonth === currentMonthKey
+      ? todayStr
+      : `${selectedMonth}-${String(Math.min(now.getDate(), getDaysInMonth(selectedMonth))).padStart(2, '0')}`;
+
   const [kind, setKind] = useState<TransactionKind>('expense');
   const [amountStr, setAmountStr] = useState('');
   const [categoryId, setCategoryId] = useState('dining');
-  const [date, setDate] = useState(todayStr);
+  const [date, setDate] = useState(defaultDateForMonth);
   const [note, setNote] = useState('');
   const [avoidable, setAvoidable] = useState(false);
-  const [paid, setPaid] = useState(true);
+  const [paid, setPaid] = useState(defaultDateForMonth <= todayStr);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod | undefined>(undefined);
   const [installmentsCount, setInstallmentsCount] = useState<number>(1);
   const [repeatMonthly, setRepeatMonthly] = useState(false);
+  const [repeatCountStr, setRepeatCountStr] = useState('');
   const [error, setError] = useState('');
 
   // Receipt / Bill Scanner state
@@ -130,21 +147,23 @@ export function QuickEntrySheet({
       setPaymentMethod(editingExpense.paymentMethod);
       setInstallmentsCount(1);
       setRepeatMonthly(Boolean(editingExpense.recurringRuleId));
+      setRepeatCountStr('');
     } else {
       setKind('expense');
       setAmountStr('');
       setCategoryId('dining');
-      setDate(todayStr);
+      setDate(defaultDateForMonth);
       setNote('');
       setAvoidable(false);
-      setPaid(true);
+      setPaid(defaultDateForMonth <= todayStr);
       setPaymentMethod(undefined);
       setInstallmentsCount(1);
       setRepeatMonthly(false);
+      setRepeatCountStr('');
     }
     const timer = setTimeout(() => amountInputRef.current?.focus(), 140);
     return () => clearTimeout(timer);
-  }, [open, editingExpense, todayStr]);
+  }, [open, editingExpense, defaultDateForMonth, todayStr]);
 
   if (!open) return null;
 
@@ -328,6 +347,12 @@ export function QuickEntrySheet({
       !editingExpense && kind === 'expense' && installmentsCount > 1
         ? installmentsCount
         : 1;
+    const isRecurring = finalInstallments === 1 && !editingExpense && repeatMonthly;
+    const parsedRepeat = Number(repeatCountStr);
+    const finalRepeatCount =
+      isRecurring && repeatCountStr.trim() !== '' && Number.isFinite(parsedRepeat) && parsedRepeat >= 2
+        ? Math.min(120, Math.floor(parsedRepeat))
+        : undefined;
     onSave(
       {
         amount: Math.round(numeric * 100) / 100,
@@ -343,7 +368,8 @@ export function QuickEntrySheet({
       },
       finalInstallments > 1 ? false : repeatMonthly,
       editingExpense?.id,
-      finalInstallments
+      finalInstallments,
+      finalRepeatCount
     );
     onClose();
   };
@@ -833,10 +859,13 @@ export function QuickEntrySheet({
             <Calendar size={13} />
             <span>
               {date !== todayStr && date !== yesterdayStr
-                ? date.split('-').reverse().slice(0, 2).join('/')
+                ? date.slice(0, 4) !== todayStr.slice(0, 4)
+                  ? `${date.split('-').reverse().slice(0, 2).join('/')}/${date.slice(2, 4)}`
+                  : date.split('-').reverse().slice(0, 2).join('/')
                 : t.pickDate}
             </span>
             <input
+              id="sheet-date-input"
               ref={dateInputRef}
               type="date"
               value={date}
@@ -1077,6 +1106,97 @@ export function QuickEntrySheet({
             </button>
           )}
         </div>
+
+        {/* Recurring Repeat Count Picker (only when repeatMonthly is ON for new single-payment entry) */}
+        {!editingExpense && repeatMonthly && installmentsCount === 1 && (() => {
+          const startMk = date.slice(0, 7);
+          const parsedN = Number(repeatCountStr);
+          const validN =
+            repeatCountStr.trim() !== '' && Number.isFinite(parsedN) && parsedN >= 2
+              ? Math.min(120, Math.floor(parsedN))
+              : null;
+          const fromLabel = formatMonthLabel(startMk, locale);
+          const toLabel = validN ? formatMonthLabel(shiftMonth(startMk, validN - 1), locale) : '';
+          return (
+            <div
+              id="sheet-repeat-config"
+              className="mb-4 p-3 rounded-2xl border space-y-2"
+              style={{
+                backgroundColor: 'var(--bg)',
+                borderColor: 'var(--outline)',
+              }}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[12px] font-semibold text-[var(--text)]">
+                  {v12.repeatCountLabel}
+                </span>
+                <input
+                  id="sheet-repeat-count"
+                  type="number"
+                  inputMode="numeric"
+                  min={2}
+                  max={120}
+                  value={repeatCountStr}
+                  onChange={(e) => setRepeatCountStr(e.target.value)}
+                  placeholder="∞"
+                  aria-label={v12.repeatCountLabel}
+                  className="w-16 px-2 py-1 rounded-lg border text-center text-[12.5px] font-bold outline-none tabular-nums"
+                  style={{
+                    backgroundColor: 'var(--surface)',
+                    borderColor: 'var(--outline)',
+                    color: 'var(--text)',
+                  }}
+                />
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  id="sheet-repeat-inf"
+                  onClick={() => setRepeatCountStr('')}
+                  className="px-2.5 py-1 rounded-full text-[11.5px] font-semibold border cursor-pointer transition-colors"
+                  style={{
+                    backgroundColor: repeatCountStr.trim() === '' ? accentSoft : 'var(--surface)',
+                    borderColor: repeatCountStr.trim() === '' ? accentColor : 'var(--outline)',
+                    color: repeatCountStr.trim() === '' ? accentColor : 'var(--text-secondary)',
+                  }}
+                >
+                  ∞ {v12.repeatUnlimited}
+                </button>
+                {[2, 3, 6, 12].map((n) => {
+                  const active = repeatCountStr === String(n);
+                  return (
+                    <button
+                      key={n}
+                      type="button"
+                      id={`sheet-repeat-${n}`}
+                      onClick={() => setRepeatCountStr(String(n))}
+                      className="px-2.5 py-1 rounded-full text-[11.5px] font-semibold border cursor-pointer transition-colors tabular-nums"
+                      style={{
+                        backgroundColor: active ? accentSoft : 'var(--surface)',
+                        borderColor: active ? accentColor : 'var(--outline)',
+                        color: active ? accentColor : 'var(--text-secondary)',
+                      }}
+                    >
+                      {n}x
+                    </button>
+                  );
+                })}
+              </div>
+              <div
+                id="sheet-repeat-preview"
+                className="text-[11px] font-medium"
+                style={{ color: accentColor }}
+              >
+                {validN
+                  ? v12.repeatPreviewFinite
+                      .replace('{n}', String(validN))
+                      .replace('{from}', fromLabel)
+                      .replace('{to}', toLabel)
+                  : v12.repeatPreviewUnlimited.replace('{from}', fromLabel)}
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Step 3: Save Button */}
         <button

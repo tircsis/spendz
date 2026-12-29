@@ -15,6 +15,7 @@ import {
   setCurrencyPrivacyMask,
   shiftMonth,
   STRINGS,
+  toDateStr,
 } from '../lib/i18n';
 import {
   cancelBillReminder,
@@ -316,10 +317,12 @@ export function useFinanceStore() {
     (
       input: Omit<Expense, 'id' | 'createdAt'>,
       repeatMonthly: boolean,
-      installmentsCount = 1
+      installmentsCount = 1,
+      repeatCount?: number
     ) => {
       const nowIso = new Date().toISOString();
       const baseTs = Date.now();
+      const todayStr = toDateStr(new Date());
       const kind = input.kind ?? 'expense';
       const count =
         kind === 'expense' && installmentsCount > 1
@@ -373,11 +376,20 @@ export function useFinanceStore() {
         }
 
         const id = `exp-${baseTs}-${Math.random().toString(36).slice(2, 6)}`;
+        const [yStr, mStr, dStr] = input.date.split('-');
+        const startMonthKey = `${yStr}-${mStr}`;
+        const dayOfMonth = Number(dStr) || 1;
+        const normalizedRepeatCount =
+          repeatMonthly && repeatCount && Number.isFinite(repeatCount) && repeatCount >= 2
+            ? Math.min(120, Math.floor(repeatCount))
+            : undefined;
+
         let ruleId: string | undefined = input.recurringRuleId;
         let nextRules = prev.recurringRules;
+        const createdEntries: Expense[] = [];
+
         if (repeatMonthly && !ruleId) {
           ruleId = `rec-${baseTs}`;
-          const dayOfMonth = Number(input.date.split('-')[2]) || 1;
           const newRule: RecurringRule = {
             id: ruleId,
             amount: input.amount,
@@ -388,10 +400,13 @@ export function useFinanceStore() {
             kind,
             paymentMethod: input.paymentMethod,
             active: true,
+            startMonthKey,
+            repeatCount: normalizedRepeatCount,
             createdAt: nowIso,
           };
           nextRules = [...prev.recurringRules, newRule];
         }
+
         const newExpense: Expense = {
           ...input,
           kind,
@@ -400,6 +415,7 @@ export function useFinanceStore() {
           recurringRuleId: ruleId,
           createdAt: nowIso,
         };
+        createdEntries.push(newExpense);
         if (kind === 'expense' && newExpense.paid === false) {
           void scheduleBillReminder(
             newExpense,
@@ -407,9 +423,36 @@ export function useFinanceStore() {
             prev.settings.currency
           );
         }
+
+        // If finite repeatCount >= 2, immediately materialize subsequent months (1 .. N-1)
+        if (repeatMonthly && ruleId && normalizedRepeatCount && normalizedRepeatCount >= 2) {
+          for (let i = 1; i < normalizedRepeatCount; i += 1) {
+            const targetMonth = shiftMonth(startMonthKey, i);
+            const clampedDay = Math.min(dayOfMonth, getDaysInMonth(targetMonth));
+            const date = `${targetMonth}-${String(clampedDay).padStart(2, '0')}`;
+            const futureEntry: Expense = {
+              ...input,
+              id: `rec-${ruleId}-${targetMonth}`,
+              date,
+              kind,
+              paid: kind === 'expense' ? date <= todayStr : true,
+              recurringRuleId: ruleId,
+              createdAt: nowIso,
+            };
+            createdEntries.push(futureEntry);
+            if (kind === 'expense' && futureEntry.paid === false) {
+              void scheduleBillReminder(
+                futureEntry,
+                prev.settings.locale,
+                prev.settings.currency
+              );
+            }
+          }
+        }
+
         return {
           ...prev,
-          expenses: [newExpense, ...prev.expenses],
+          expenses: [...createdEntries, ...prev.expenses],
           recurringRules: nextRules,
         };
       });

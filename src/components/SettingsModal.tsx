@@ -476,7 +476,8 @@ export function SettingsModal({
                         {rule.note || (cat ? getCategoryName(cat, settings.locale) : '')}
                       </div>
                       <div className="text-[11px] text-[var(--text-secondary)] tabular-nums">
-                        {t.everyDay} {rule.dayOfMonth} •{' '}
+                        {t.everyDay} {rule.dayOfMonth}
+                        {rule.repeatCount ? ` • ${rule.repeatCount}x` : ''} •{' '}
                         {formatCurrency(rule.amount, settings.locale, settings.currency)}
                       </div>
                     </div>

@@ -38,6 +38,7 @@ import {
   toDateStr,
 } from '../lib/i18n';
 import { getV11Strings } from '../lib/v11Strings';
+import { getV12Strings } from '../lib/v12Strings';
 import type {
   Category,
   Currency,
@@ -97,6 +98,7 @@ export function OverviewTab({
 }: OverviewTabProps) {
   const t = STRINGS[locale];
   const v = getV11Strings(locale);
+  const v12 = getV12Strings(locale);
   const todayStr = toDateStr(new Date());
   const monthEntries = filterExpensesByMonth(expenses, selectedMonth).sort(
     (a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt)
@@ -379,8 +381,13 @@ export function OverviewTab({
       {/* Block 2: Top Expense Highlight ("Maior Vilão do Mês") */}
       {topExpense && (
         <section
+          id="overview-top-expense"
           className="econiq-card p-4 cursor-pointer active:scale-[0.99] transition-transform"
-          onClick={() => onInspectCategory(topExpense.category.id)}
+          onClick={() =>
+            onInspectCategory(
+              topExpense.otherBreakdown?.[0]?.sliceKey ?? topExpense.category.id
+            )
+          }
         >
           <div className="flex items-center justify-between mb-3">
             <div className="flex items-center gap-2">
@@ -448,6 +455,50 @@ export function OverviewTab({
               {formatCurrency(topExpense.amount, locale, currency)}
             </div>
           </div>
+
+          {topExpense.category.id === 'other' &&
+            topExpense.otherBreakdown &&
+            topExpense.otherBreakdown.length > 0 && (
+              <div
+                id="overview-top-other-breakdown"
+                className="mt-3 pt-2.5 border-t border-[var(--outline)] space-y-1.5"
+              >
+                <div className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+                  {v12.topOtherIncludes}
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {topExpense.otherBreakdown.map((item) => {
+                    const dotColor = theme === 'dark' ? item.colorDark : item.colorLight;
+                    return (
+                      <button
+                        key={item.sliceKey}
+                        type="button"
+                        data-top-other-key={item.sliceKey}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onInspectCategory(item.sliceKey);
+                        }}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border cursor-pointer tabular-nums hover:opacity-85 transition-opacity"
+                        style={{
+                          backgroundColor: 'var(--bg)',
+                          borderColor: dotColor,
+                          color: 'var(--text)',
+                        }}
+                      >
+                        <span
+                          className="w-2 h-2 rounded-full shrink-0"
+                          style={{ backgroundColor: dotColor }}
+                        />
+                        <span>{item.label || v12.unlabeledOther}</span>
+                        <span className="font-semibold text-[var(--text)]">
+                          {formatCurrency(item.amount, locale, currency)}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
         </section>
       )}
 

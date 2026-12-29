@@ -106,6 +106,46 @@ export function computeTopExpense(
       ? ((best.amount - previousMonthAmount) / previousMonthAmount) * 100
       : null;
 
+  let otherBreakdown: TopExpenseSummary['otherBreakdown'] = undefined;
+  if (bestCatId === 'other') {
+    const groups = new Map<
+      string,
+      { label: string; noteKey?: string; amount: number; count: number }
+    >();
+    for (const e of current) {
+      if (e.categoryId !== 'other') continue;
+      const sliceKey = getExpenseChartGroupKey(e);
+      const isSpec = sliceKey.startsWith('other:');
+      const prev = groups.get(sliceKey) ?? {
+        label: isSpec ? e.note.trim() : '',
+        noteKey: isSpec ? sliceKey.slice(6) : undefined,
+        amount: 0,
+        count: 0,
+      };
+      groups.set(sliceKey, {
+        ...prev,
+        amount: prev.amount + e.amount,
+        count: prev.count + 1,
+      });
+    }
+    const sorted = Array.from(groups.entries()).sort((a, b) => b[1].amount - a[1].amount);
+    const usedOtherColors = new Set<string>();
+    otherBreakdown = sorted.map(([sliceKey, data]) => {
+      const pal = data.noteKey
+        ? getOtherSpecPaletteColor(data.noteKey, usedOtherColors)
+        : { light: category.colorLight, dark: category.colorDark };
+      return {
+        sliceKey,
+        label: data.label,
+        amount: data.amount,
+        percent: best.amount > 0 ? (data.amount / best.amount) * 100 : 0,
+        colorLight: pal.light,
+        colorDark: pal.dark,
+        count: data.count,
+      };
+    });
+  }
+
   return {
     category,
     amount: best.amount,
@@ -113,6 +153,7 @@ export function computeTopExpense(
     previousMonthAmount,
     deltaPercent,
     count: best.count,
+    otherBreakdown,
   };
 }
 
