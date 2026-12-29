@@ -2,6 +2,8 @@ import {
   computeBurnRate,
   computeFinancialHealthScore,
   getEntryKind,
+  getExpenseChartGroupKey,
+  getOtherSpecPaletteColor,
 } from './analytics';
 import { printHtmlReport } from './fileBackup';
 import {
@@ -263,6 +265,7 @@ interface CatSummary {
   id: string;
   name: string;
   color: string;
+  isOtherSpec?: boolean;
   total: number;
   budget: number;
   pct: number;
@@ -280,13 +283,17 @@ function buildDonutSvg(
     return `<div class="chart-empty">—</div>`;
   }
 
-  const top = catSummaries.slice(0, 6);
-  const rest = catSummaries.slice(6);
+  const top = catSummaries.slice(0, 8);
+  const rest = catSummaries.slice(8);
   const slices = top.map((c, idx) => ({
     name: c.name,
     value: c.total,
     pct: c.pct,
-    color: idx === 0 ? '#FF6B57' : c.color || SLICE_PALETTE[idx % SLICE_PALETTE.length],
+    color: c.isOtherSpec
+      ? c.color
+      : idx === 0
+      ? '#FF6B57'
+      : c.color || SLICE_PALETTE[idx % SLICE_PALETTE.length],
   }));
   if (rest.length > 0) {
     const restVal = rest.reduce((s, r) => s + r.total, 0);
@@ -343,7 +350,7 @@ function buildCategoryBarsSvg(
   locale: Locale,
   currency: Currency
 ): string {
-  const rows = catSummaries.slice(0, 7);
+  const rows = catSummaries.slice(0, 8);
   if (rows.length === 0) return `<div class="chart-empty">—</div>`;
 
   const maxVal = Math.max(
@@ -364,7 +371,7 @@ function buildCategoryBarsSvg(
       const w = Math.max(2, (r.total / maxVal) * barW);
       const scaledBudget = r.budget > 0 ? r.budget * monthsCount : 0;
       const over = scaledBudget > 0 && r.total > scaledBudget;
-      const fill = over ? '#D93829' : i === 0 ? '#FF6B57' : '#057A55';
+      const fill = over ? '#D93829' : r.isOtherSpec ? r.color : i === 0 ? '#FF6B57' : '#057A55';
       const marker =
         scaledBudget > 0
           ? `<line x1="${(labelW + Math.min(barW, (scaledBudget / maxVal) * barW)).toFixed(1)}" y1="${y}" x2="${(labelW + Math.min(barW, (scaledBudget / maxVal) * barW)).toFixed(1)}" y2="${y + 14}" stroke="#111815" stroke-width="1.5" stroke-dasharray="2,2" />`
@@ -573,27 +580,48 @@ export function buildFinancialReportHtml(opts: ReportOptions): string {
       : v.scoreAttention
     : '';
 
-  // Category aggregation for expenses
-  const catAgg = new Map<string, { total: number; count: number }>();
+  // Category aggregation for expenses (splits specified "other" notes with distinct colors)
+  const catAgg = new Map<
+    string,
+    { categoryId: string; total: number; count: number; label?: string; noteKey?: string }
+  >();
   for (const e of entries) {
     if (getEntryKind(e) !== 'expense') continue;
-    const prev = catAgg.get(e.categoryId) ?? { total: 0, count: 0 };
-    catAgg.set(e.categoryId, { total: prev.total + e.amount, count: prev.count + 1 });
+    const key = getExpenseChartGroupKey(e);
+    const isOtherSpec = key.startsWith('other:');
+    const prev = catAgg.get(key) ?? {
+      categoryId: e.categoryId,
+      total: 0,
+      count: 0,
+      label: isOtherSpec ? e.note.trim() : undefined,
+      noteKey: isOtherSpec ? key.slice(6) : undefined,
+    };
+    catAgg.set(key, {
+      ...prev,
+      total: prev.total + e.amount,
+      count: prev.count + 1,
+    });
   }
-  const catSummaries: CatSummary[] = [...catAgg.entries()]
-    .map(([id, data]) => {
-      const cat = catMap.get(id);
-      return {
-        id,
-        name: cat ? getCategoryName(cat, locale) : id,
-        color: cat?.colorLight ?? '#057A55',
-        total: data.total,
-        budget: cat?.monthlyBudget ?? 0,
-        pct: totals.expenses > 0 ? Math.round((data.total / totals.expenses) * 100) : 0,
-        count: data.count,
-      };
-    })
-    .sort((a, b) => b.total - a.total);
+  const sortedCatEntries = [...catAgg.entries()].sort((a, b) => b[1].total - a[1].total);
+  const usedOtherColors = new Set<string>();
+  const catSummaries: CatSummary[] = sortedCatEntries.map(([key, data]) => {
+    const cat = catMap.get(data.categoryId);
+    const isOtherSpec = Boolean(data.noteKey);
+    const color =
+      isOtherSpec && data.noteKey
+        ? getOtherSpecPaletteColor(data.noteKey, usedOtherColors).light
+        : cat?.colorLight ?? '#057A55';
+    return {
+      id: key,
+      name: data.label ?? (cat ? getCategoryName(cat, locale) : data.categoryId),
+      color,
+      isOtherSpec,
+      total: data.total,
+      budget: isOtherSpec ? 0 : cat?.monthlyBudget ?? 0,
+      pct: totals.expenses > 0 ? Math.round((data.total / totals.expenses) * 100) : 0,
+      count: data.count,
+    };
+  });
 
   const catRowsHtml = catSummaries
     .map((c) => {

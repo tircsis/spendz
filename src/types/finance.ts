@@ -133,7 +133,10 @@ export interface TopExpenseSummary {
 }
 
 export interface DonutSlice {
+  sliceKey: string; // category.id or `other:<normalizedNote>`
   category: Category;
+  label?: string; // custom display label for specified 'other' expenses
+  noteKey?: string; // normalized note key for exact click-to-filter
   amount: number;
   percent: number;
   color: string;
@@ -142,7 +145,11 @@ export interface DonutSlice {
 }
 
 export interface CategoryComparison {
+  key: string; // category.id or `other:<normalizedNote>`
   category: Category;
+  label?: string; // custom display label for specified 'other' expenses
+  colorLight?: string;
+  colorDark?: string;
   current: number;
   avg3Months: number;
   diffPercent: number | null;

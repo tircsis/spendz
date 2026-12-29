@@ -18,6 +18,7 @@ import {
   computeFinancialHealthScore,
   computeMonthlyCashflow,
   filterOnlyExpensesByMonth,
+  getExpenseChartGroupKey,
   isExpense,
 } from '../lib/analytics';
 import {
@@ -159,12 +160,12 @@ export function AnalyticsTab({
   );
 
   const activeSlice =
-    donutSlices.find((s) => s.category.id === selectedCatId) ?? null;
+    donutSlices.find((s) => s.sliceKey === selectedCatId) ?? null;
 
   // Filtered entries below donut
   const donutEntries = useMemo(() => {
     const base = selectedCatId
-      ? periodExpenses.filter((e) => e.categoryId === selectedCatId)
+      ? periodExpenses.filter((e) => getExpenseChartGroupKey(e) === selectedCatId)
       : periodExpenses;
     return [...base]
       .sort((a, b) => b.date.localeCompare(a.date))
@@ -219,7 +220,7 @@ export function AnalyticsTab({
     const dashOffset = -cumulativeFraction * circ;
     cumulativeFraction += fraction;
 
-    const isSelected = selectedCatId === slice.category.id;
+    const isSelected = selectedCatId === slice.sliceKey;
     const popOut = slice.isTop || isSelected ? 6 : 0;
     const tx = Math.cos(midAngle) * popOut;
     const ty = Math.sin(midAngle) * popOut;
@@ -684,7 +685,7 @@ export function AnalyticsTab({
               >
                 {donutSegments.map(({ slice, dashLen, dashOffset, tx, ty, isSelected }) => (
                   <circle
-                    key={slice.category.id}
+                    key={slice.sliceKey}
                     cx={cx}
                     cy={cy}
                     r={outerR}
@@ -698,7 +699,7 @@ export function AnalyticsTab({
                     className="cursor-pointer transition-all duration-300"
                     onClick={() =>
                       setSelectedCatId((prev) =>
-                        prev === slice.category.id ? null : slice.category.id
+                        prev === slice.sliceKey ? null : slice.sliceKey
                       )
                     }
                   />
@@ -711,7 +712,7 @@ export function AnalyticsTab({
                   className="fill-[var(--text-secondary)] text-[11px] font-medium"
                 >
                   {activeSlice
-                    ? getCategoryName(activeSlice.category, locale)
+                    ? activeSlice.label ?? getCategoryName(activeSlice.category, locale)
                     : t.totalLabel}
                 </text>
                 <text
@@ -742,14 +743,16 @@ export function AnalyticsTab({
             {/* Category Legend Chips */}
             <div className="flex flex-wrap gap-1.5">
               {donutSlices.map((s) => {
-                const active = selectedCatId === s.category.id;
+                const active = selectedCatId === s.sliceKey;
+                const displayName = s.label ?? getCategoryName(s.category, locale);
                 return (
                   <button
-                    key={s.category.id}
+                    key={s.sliceKey}
+                    data-slice-key={s.sliceKey}
                     type="button"
                     onClick={() =>
                       setSelectedCatId((prev) =>
-                        prev === s.category.id ? null : s.category.id
+                        prev === s.sliceKey ? null : s.sliceKey
                       )
                     }
                     className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border transition-all cursor-pointer tabular-nums"
@@ -765,7 +768,7 @@ export function AnalyticsTab({
                       className="w-2 h-2 rounded-full shrink-0"
                       style={{ backgroundColor: s.color }}
                     />
-                    <span>{getCategoryName(s.category, locale)}</span>
+                    <span>{displayName}</span>
                     <span className="text-[var(--text-secondary)]">
                       {Math.round(s.percent)}%
                     </span>
@@ -829,13 +832,13 @@ export function AnalyticsTab({
               const catColor = row.overAverage
                 ? 'var(--alert)'
                 : theme === 'dark'
-                ? row.category.colorDark
-                : row.category.colorLight;
+                ? row.colorDark ?? row.category.colorDark
+                : row.colorLight ?? row.category.colorLight;
               return (
-                <div key={row.category.id} className="space-y-1">
+                <div key={row.key} data-comp-key={row.key} className="space-y-1">
                   <div className="flex items-center justify-between text-[12px]">
                     <span className="font-medium text-[var(--text)] truncate">
-                      {getCategoryName(row.category, locale)}
+                      {row.label ?? getCategoryName(row.category, locale)}
                     </span>
                     <div className="flex items-center gap-2 tabular-nums shrink-0">
                       <span className="font-semibold text-[var(--text)]">

@@ -116,6 +116,69 @@ export function computeTopExpense(
   };
 }
 
+const OTHER_SPEC_PALETTE: ReadonlyArray<{ light: string; dark: string }> = [
+  { light: '#4F46E5', dark: '#818CF8' }, // Indigo
+  { light: '#0D9488', dark: '#2DD4BF' }, // Teal
+  { light: '#D97706', dark: '#FBBF24' }, // Amber
+  { light: '#C026D3', dark: '#E879F9' }, // Fuchsia
+  { light: '#0284C7', dark: '#38BDF8' }, // Sky
+  { light: '#E11D48', dark: '#FB7185' }, // Rose
+  { light: '#65A30D', dark: '#A3E635' }, // Lime
+  { light: '#7C3AED', dark: '#A78BFA' }, // Violet
+  { light: '#0891B2', dark: '#22D3EE' }, // Cyan
+  { light: '#EA580C', dark: '#FB923C' }, // Orange
+  { light: '#059669', dark: '#34D399' }, // Emerald
+  { light: '#DB2777', dark: '#F472B6' }, // Pink
+  { light: '#2563EB', dark: '#60A5FA' }, // Blue
+  { light: '#B45309', dark: '#FCD34D' }, // Gold
+];
+
+/** Normalizes a note inside category "other" so accents/case/spaces merge consistently. */
+export function normalizeOtherSpecKey(note: string): string {
+  return note
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ');
+}
+
+/** Returns the chart grouping key for an expense (`other:<normNote>` when specified, else `categoryId`). */
+export function getExpenseChartGroupKey(expense: Expense): string {
+  if (expense.categoryId === 'other') {
+    const norm = normalizeOtherSpecKey(expense.note);
+    if (norm) return `other:${norm}`;
+  }
+  return expense.categoryId;
+}
+
+/**
+ * Generates a deterministic, distinct high-contrast color pair for a specified "other"
+ * expense label. Probes forward in the curated palette if `usedLightColors` already
+ * contains the hashed color so distinct specs never collide in the same chart.
+ */
+export function getOtherSpecPaletteColor(
+  normKey: string,
+  usedLightColors?: Set<string>
+): { light: string; dark: string } {
+  let hash = 0;
+  for (let i = 0; i < normKey.length; i += 1) {
+    hash = (hash * 31 + normKey.charCodeAt(i)) >>> 0;
+  }
+  let idx = hash % OTHER_SPEC_PALETTE.length;
+  if (usedLightColors) {
+    for (let step = 0; step < OTHER_SPEC_PALETTE.length; step += 1) {
+      const candidateIdx = (idx + step) % OTHER_SPEC_PALETTE.length;
+      if (!usedLightColors.has(OTHER_SPEC_PALETTE[candidateIdx].light)) {
+        idx = candidateIdx;
+        break;
+      }
+    }
+    usedLightColors.add(OTHER_SPEC_PALETTE[idx].light);
+  }
+  return OTHER_SPEC_PALETTE[idx];
+}
+
 export function computeDonutSlices(
   expenses: Expense[],
   categories: Category[],
@@ -125,33 +188,71 @@ export function computeDonutSlices(
   const total = onlyExp.reduce((s, e) => s + e.amount, 0);
   if (total <= 0) return [];
 
-  const byCat = new Map<string, { amount: number; count: number }>();
+  const groups = new Map<
+    string,
+    { categoryId: string; amount: number; count: number; label?: string; noteKey?: string }
+  >();
   for (const e of onlyExp) {
-    const prev = byCat.get(e.categoryId) ?? { amount: 0, count: 0 };
-    byCat.set(e.categoryId, { amount: prev.amount + e.amount, count: prev.count + 1 });
+    const key = getExpenseChartGroupKey(e);
+    const isOtherSpec = key.startsWith('other:');
+    const prev = groups.get(key) ?? {
+      categoryId: e.categoryId,
+      amount: 0,
+      count: 0,
+      label: isOtherSpec ? e.note.trim() : undefined,
+      noteKey: isOtherSpec ? key.slice(6) : undefined,
+    };
+    groups.set(key, {
+      ...prev,
+      amount: prev.amount + e.amount,
+      count: prev.count + 1,
+    });
   }
 
-  const sorted = Array.from(byCat.entries())
-    .map(([categoryId, data]) => {
-      const category = categories.find((c) => c.id === categoryId);
-      return category ? { category, ...data } : null;
+  const sorted = Array.from(groups.entries())
+    .map(([sliceKey, data]) => {
+      const category = categories.find((c) => c.id === data.categoryId);
+      return category ? { sliceKey, category, ...data } : null;
     })
-    .filter((x): x is { category: Category; amount: number; count: number } => x !== null)
+    .filter(
+      (
+        x
+      ): x is {
+        sliceKey: string;
+        category: Category;
+        categoryId: string;
+        amount: number;
+        count: number;
+        label?: string;
+        noteKey?: string;
+      } => x !== null
+    )
     .sort((a, b) => b.amount - a.amount);
 
   const coralColor = theme === 'dark' ? '#FF7A66' : '#C03E2D';
+  const usedOtherColors = new Set<string>();
 
   return sorted.map((item, idx) => {
     const isTop = idx === 0;
+    const isOtherSpec = Boolean(item.noteKey);
+    let color: string;
+    if (isOtherSpec && item.noteKey) {
+      const pal = getOtherSpecPaletteColor(item.noteKey, usedOtherColors);
+      color = theme === 'dark' ? pal.dark : pal.light;
+    } else if (isTop) {
+      color = coralColor;
+    } else {
+      color = theme === 'dark' ? item.category.colorDark : item.category.colorLight;
+    }
+
     return {
+      sliceKey: item.sliceKey,
       category: item.category,
+      label: item.label,
+      noteKey: item.noteKey,
       amount: item.amount,
       percent: (item.amount / total) * 100,
-      color: isTop
-        ? coralColor
-        : theme === 'dark'
-        ? item.category.colorDark
-        : item.category.colorLight,
+      color,
       isTop,
       count: item.count,
     };
@@ -166,10 +267,23 @@ export function computeCategoryComparisons(
 ): CategoryComparison[] {
   const prevKeys = [shiftMonth(monthKey, -1), shiftMonth(monthKey, -2), shiftMonth(monthKey, -3)];
 
+  const metaMap = new Map<
+    string,
+    { categoryId: string; label?: string; noteKey?: string }
+  >();
   const currentMap = new Map<string, number>();
   for (const e of filterOnlyExpensesByMonth(allExpenses, monthKey)) {
     if (allowedCatIds && !allowedCatIds.has(e.categoryId)) continue;
-    currentMap.set(e.categoryId, (currentMap.get(e.categoryId) ?? 0) + e.amount);
+    const key = getExpenseChartGroupKey(e);
+    if (!metaMap.has(key)) {
+      const isOtherSpec = key.startsWith('other:');
+      metaMap.set(key, {
+        categoryId: e.categoryId,
+        label: isOtherSpec ? e.note.trim() : undefined,
+        noteKey: isOtherSpec ? key.slice(6) : undefined,
+      });
+    }
+    currentMap.set(key, (currentMap.get(key) ?? 0) + e.amount);
   }
 
   const avgMap = new Map<string, number>();
@@ -177,21 +291,35 @@ export function computeCategoryComparisons(
     const monthEntries = filterOnlyExpensesByMonth(allExpenses, pk);
     for (const e of monthEntries) {
       if (allowedCatIds && !allowedCatIds.has(e.categoryId)) continue;
-      avgMap.set(e.categoryId, (avgMap.get(e.categoryId) ?? 0) + e.amount);
+      const key = getExpenseChartGroupKey(e);
+      if (!metaMap.has(key)) {
+        const isOtherSpec = key.startsWith('other:');
+        metaMap.set(key, {
+          categoryId: e.categoryId,
+          label: isOtherSpec ? e.note.trim() : undefined,
+          noteKey: isOtherSpec ? key.slice(6) : undefined,
+        });
+      }
+      avgMap.set(key, (avgMap.get(key) ?? 0) + e.amount);
     }
   }
 
-  const activeCatIds = new Set<string>([...currentMap.keys(), ...avgMap.keys()]);
+  const activeKeys = new Set<string>([...currentMap.keys(), ...avgMap.keys()]);
   const rows: CategoryComparison[] = [];
+  const usedOtherColors = new Set<string>();
 
-  for (const catId of activeCatIds) {
-    const category = categories.find((c) => c.id === catId);
+  for (const key of activeKeys) {
+    const meta = metaMap.get(key);
+    if (!meta) continue;
+    const category = categories.find((c) => c.id === meta.categoryId);
     if (!category || (category.kind ?? 'expense') !== 'expense') continue;
-    const current = currentMap.get(catId) ?? 0;
-    const avg3Months = (avgMap.get(catId) ?? 0) / 3;
+    const current = currentMap.get(key) ?? 0;
+    const avg3Months = (avgMap.get(key) ?? 0) / 3;
     const diffPercent = avg3Months > 0 ? ((current - avg3Months) / avg3Months) * 100 : null;
     rows.push({
+      key,
       category,
+      label: meta.label,
       current,
       avg3Months,
       diffPercent,
@@ -199,7 +327,15 @@ export function computeCategoryComparisons(
     });
   }
 
-  return rows.sort((a, b) => b.current - a.current || b.avg3Months - a.avg3Months);
+  const sorted = rows.sort((a, b) => b.current - a.current || b.avg3Months - a.avg3Months);
+  for (const row of sorted) {
+    if (row.key.startsWith('other:')) {
+      const pal = getOtherSpecPaletteColor(row.key.slice(6), usedOtherColors);
+      row.colorLight = pal.light;
+      row.colorDark = pal.dark;
+    }
+  }
+  return sorted;
 }
 
 export function computeBurnRate(
@@ -330,13 +466,13 @@ export function computeSavingsAlerts(params: {
     if (row.avg3Months > 0 && row.current > row.avg3Months * 1.2) {
       const excess = row.current - row.avg3Months;
       if (excess >= 50) {
-        const catName = getCategoryName(row.category, locale);
+        const catName = row.label ?? getCategoryName(row.category, locale);
         const amt = formatCurrency(excess, locale, currency);
         alerts.push({
-          id: `dev-${row.category.id}`,
+          id: `dev-${row.key}`,
           kind: 'deviation',
           severity: 'alert',
-          categoryId: row.category.id,
+          categoryId: row.key,
           title: fmt(t.alertDevTitle, { cat: catName }),
           body: fmt(t.alertDevBody, { cat: catName, amt }),
           potentialAnnualSaving: excess * 12,
